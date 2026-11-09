@@ -22,16 +22,16 @@ export class Engine {
         if (line.startsWith("info") && line.includes(" pv ")) {
           const cp = line.match(/score cp (-?\d+)/);
           const mate = line.match(/score mate (-?\d+)/);
-          const pv = line.split(" pv ")[1].trim().split(" ");
+          const pv = (line.split(" pv ")[1] ?? "").trim().split(" ");
           let scoreText = last.scoreText;
           if (cp) {
-            const v = (parseInt(cp[1]) / 100) * (whiteToMove ? 1 : -1);
+            const v = (parseInt(cp[1] ?? "0") / 100) * (whiteToMove ? 1 : -1);
             scoreText = (v > 0 ? "+" : "") + v.toFixed(2);
           } else if (mate) {
-            const m = parseInt(mate[1]) * (whiteToMove ? 1 : -1);
+            const m = parseInt(mate[1] ?? "0") * (whiteToMove ? 1 : -1);
             scoreText = `M${m}`;
           }
-          last = { bestMove: pv[0], scoreText, pv };
+          last = { bestMove: pv[0] ?? "", scoreText, pv };
           onInfo(last);
         } else if (line.startsWith("bestmove")) {
           const bm = line.split(" ")[1];
