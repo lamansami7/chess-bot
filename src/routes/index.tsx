@@ -139,7 +139,7 @@ function Index() {
         : "Opponent's move";
 
   return (
-    <main className="mx-auto grid min-h-screen max-w-6xl gap-8 px-4 py-8 lg:grid-cols-[minmax(0,1fr)_340px]">
+    <main className="mx-auto grid min-h-screen max-w-6xl items-start content-start gap-8 px-4 py-8 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div className="mx-auto w-full max-w-[640px]">
         <Chessboard
           options={{
