@@ -64,6 +64,19 @@ function Index() {
           if (!cancelled) {
             setResult(r);
             setThinking(false);
+            if (r.bestMove) {
+              setGame((prev) => {
+                if (prev.fen() !== fen) return prev;
+                const g = new Chess();
+                g.loadPgn(prev.pgn());
+                try {
+                  g.move({ from: r.bestMove.slice(0, 2), to: r.bestMove.slice(2, 4), promotion: r.bestMove[4] || "q" });
+                } catch {
+                  return prev;
+                }
+                return g;
+              });
+            }
           }
         });
     };
@@ -181,7 +194,7 @@ function Index() {
             </>
           ) : (
             <p className="mt-2 text-muted-foreground">
-              Drag your opponent's piece to enter the move they just made.
+              Your move was played. Make it on chess.com, then drag your opponent's piece here to enter their reply.
             </p>
           )}
         </div>
