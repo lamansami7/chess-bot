@@ -4,6 +4,14 @@ import { Chess, type Square } from "chess.js";
 import { Chessboard } from "react-chessboard";
 import type { Engine, EngineResult } from "@/lib/engine";
 
+const pieceImgs = import.meta.glob("@/assets/pieces/*.png", { eager: true, import: "default" }) as Record<string, string>;
+const pieces = Object.fromEntries(
+  Object.entries(pieceImgs).map(([path, src]) => {
+    const key = path.split("/").pop()!.replace(".png", "");
+    return [key, () => <img src={src} alt={key} draggable={false} style={{ width: "100%", height: "100%" }} />];
+  }),
+);
+
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
@@ -23,7 +31,7 @@ type Side = "w" | "b";
 function Index() {
   const [mySide, setMySide] = useState<Side | null>(null);
   const [game, setGame] = useState(() => new Chess());
-  const [depth, setDepth] = useState(18);
+  const [depth, setDepth] = useState(22);
   const [result, setResult] = useState<EngineResult | null>(null);
   const [thinking, setThinking] = useState(false);
   const engineRef = useRef<Engine | null>(null);
@@ -148,6 +156,7 @@ function Index() {
             onPieceDrop: ({ sourceSquare, targetSquare }) =>
               targetSquare ? tryMove(sourceSquare as Square, targetSquare as Square) : false,
             arrows,
+            pieces,
             darkSquareStyle: { backgroundColor: "var(--sq-dark)" },
             lightSquareStyle: { backgroundColor: "var(--sq-light)" },
           }}
@@ -181,8 +190,8 @@ function Index() {
           <label className="text-sm text-muted-foreground">Engine strength (depth {depth})</label>
           <input
             type="range"
-            min={10}
-            max={24}
+            min={12}
+            max={30}
             value={depth}
             onChange={(e) => setDepth(+e.target.value)}
             className="mt-2 w-full accent-primary"
