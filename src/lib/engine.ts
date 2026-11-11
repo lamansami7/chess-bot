@@ -12,6 +12,8 @@ export class Engine {
     this.worker.postMessage("setoption name Skill Level value 20");
     this.worker.postMessage("setoption name Hash value 256");
     this.worker.postMessage("setoption name UCI_LimitStrength value false");
+    this.worker.postMessage("setoption name Move Overhead value 50");
+    this.worker.postMessage("ucinewgame");
     this.worker.postMessage("isready");
   }
 
