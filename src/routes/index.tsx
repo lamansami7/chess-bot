@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Chess, type Square } from "chess.js";
 import { Chessboard } from "react-chessboard";
 import type { Engine, EngineResult } from "@/lib/engine";
+import { bookMove } from "@/lib/openings";
 
 const pieceImgs = import.meta.glob("@/assets/pieces/*.png", { eager: true, import: "default" }) as Record<string, string>;
 const pieces = Object.fromEntries(
@@ -54,6 +55,27 @@ function Index() {
     setResult(null);
     if (!myTurn || game.isGameOver()) return;
     let cancelled = false;
+    const applyMove = (mv: string) =>
+      setGame((prev) => {
+        if (prev.fen() !== fen) return prev;
+        const g = new Chess();
+        g.loadPgn(prev.pgn());
+        try {
+          g.move({ from: mv.slice(0, 2), to: mv.slice(2, 4), promotion: mv[4] || "q" });
+        } catch {
+          return prev;
+        }
+        return g;
+      });
+    const book = bookMove(fen);
+    if (book) {
+      setResult({ bestMove: book, scoreText: "Book", pv: [book] });
+      const t = setTimeout(() => !cancelled && applyMove(book), 350);
+      return () => {
+        cancelled = true;
+        clearTimeout(t);
+      };
+    }
     const run = () => {
       const eng = engineRef.current;
       if (!eng) return void setTimeout(run, 200);
@@ -64,19 +86,7 @@ function Index() {
           if (!cancelled) {
             setResult(r);
             setThinking(false);
-            if (r.bestMove) {
-              setGame((prev) => {
-                if (prev.fen() !== fen) return prev;
-                const g = new Chess();
-                g.loadPgn(prev.pgn());
-                try {
-                  g.move({ from: r.bestMove.slice(0, 2), to: r.bestMove.slice(2, 4), promotion: r.bestMove[4] || "q" });
-                } catch {
-                  return prev;
-                }
-                return g;
-              });
-            }
+            if (r.bestMove) applyMove(r.bestMove);
           }
         });
     };
