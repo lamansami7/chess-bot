@@ -10,12 +10,12 @@ export class Engine {
     this.worker.onmessage = (e) => this.onLine?.(String(e.data));
     this.worker.postMessage("uci");
     this.worker.postMessage("setoption name Skill Level value 20");
-    this.worker.postMessage("setoption name Hash value 128");
+    this.worker.postMessage("setoption name Hash value 256");
     this.worker.postMessage("setoption name UCI_LimitStrength value false");
     this.worker.postMessage("isready");
   }
 
-  analyze(fen: string, depth: number, onInfo: (r: EngineResult) => void): Promise<EngineResult> {
+  analyze(fen: string, movetime: number, onInfo: (r: EngineResult) => void): Promise<EngineResult> {
     this.worker.postMessage("stop");
     const whiteToMove = fen.split(" ")[1] === "w";
     let last: EngineResult = { bestMove: "", scoreText: "", pv: [] };
@@ -43,7 +43,7 @@ export class Engine {
         }
       };
       this.worker.postMessage(`position fen ${fen}`);
-      this.worker.postMessage(`go depth ${depth}`);
+      this.worker.postMessage(`go movetime ${movetime}`);
     });
   }
 
