@@ -31,7 +31,7 @@ type Side = "w" | "b";
 function Index() {
   const [mySide, setMySide] = useState<Side | null>(null);
   const [game, setGame] = useState(() => new Chess());
-  const [depth, setDepth] = useState(22);
+  const [depth, setDepth] = useState(1000);
   const [result, setResult] = useState<EngineResult | null>(null);
   const [thinking, setThinking] = useState(false);
   const engineRef = useRef<Engine | null>(null);
@@ -186,7 +186,7 @@ function Index() {
               <p className="mt-2 text-sm text-muted-foreground">Best move</p>
               <p className="font-display text-6xl text-primary">{bestSan || "…"}</p>
               <p className="mt-2 text-sm text-muted-foreground">
-                Eval {result?.scoreText || "—"} {thinking ? "· thinking…" : `· depth ${depth}`}
+                Eval {result?.scoreText || "—"} {thinking ? "· thinking…" : `· ${depth / 1000}s`}
               </p>
               <button className="btn-primary mt-4 w-full" onClick={playBest} disabled={!bestSan}>
                 Play this move
@@ -200,11 +200,12 @@ function Index() {
         </div>
 
         <div className="panel p-6">
-          <label className="text-sm text-muted-foreground">Engine strength (depth {depth})</label>
+          <label className="text-sm text-muted-foreground">Think time ({depth / 1000}s per move — more time = stronger)</label>
           <input
             type="range"
-            min={12}
-            max={30}
+            min={300}
+            max={5000}
+            step={100}
             value={depth}
             onChange={(e) => setDepth(+e.target.value)}
             className="mt-2 w-full accent-primary"
