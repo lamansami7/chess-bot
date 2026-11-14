@@ -2,6 +2,14 @@
 
 make a chess.com bot  a chess engeine a very good one where like if i like i go to play chess.com and i am the chess start player then it should give me a move to make or if i want was not the one who started i should see the  oppents and move the opents i should moce the opens in the chess bot  tell me the move like it should ask me in the first time who is the starter you oor the opents and do that
 
+## How it works
+
+1. Tell the app who starts (you as White, or your opponent as White).
+2. On your turn it suggests a move — play it on chess.com, then drag your opponent's reply here.
+3. Pick **Play like** (800–2800) and a **style** (Balanced / Aggressive / Solid / Tricky) to make the move feel human, and a **speed** (Blitz / Rapid / Deep) to control think time.
+
+The engine is Stockfish 19 (full strength, MultiPV top-5) with a humanizer layer on top: it picks among near-best moves weighted by rating and style, explains the move in plain words, and paces its "thinking" like a person. Book moves in the opening are instant.
+
 This project was built with [Lovable](https://lovable.dev).
 
 **Live app**: https://chess-botrrmmt1.lovable.app
