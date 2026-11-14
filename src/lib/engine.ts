@@ -1,7 +1,7 @@
 // Browser-only wrapper around the Stockfish web worker served from /engine.
 //
 // The engine always searches at FULL strength (Skill 20, no strength limit)
-// with MultiPV so the UI can show the top lines. Human-like move choice
+// with one line in maximum mode or MultiPV for human-like choice. Move choice
 // (rating / style / variety) happens in ./humanizer.ts on top of these
 // candidates — that keeps evaluation strong while the *choice* feels human.
 //
@@ -42,6 +42,10 @@ export type EngineResult = {
 export type AnalyzeOptions = {
   /** Hard time budget in ms. */
   movetime: number;
+  /** Number of lines. One gives maximum search strength for the time budget. */
+  multipv?: number;
+  /** Full position history lets Stockfish evaluate repetition, not just the final board. */
+  position?: { initialFen: string; moves: string[] };
   /** Depth cap — search stops as soon as this depth completes. */
   depth: number;
 };
@@ -52,17 +56,36 @@ export class Engine {
   private worker: Worker;
   private readyPromise: Promise<void>;
   private resolveReady: (() => void) | null = null;
+  private readyTimeout!: ReturnType<typeof setTimeout>;
   private onLine: ((line: string) => void) | null = null;
   private generation = 0;
+  private cancelSearch: (() => void) | null = null;
+  private draining: Promise<void> = Promise.resolve();
+  private resolveDrain: (() => void) | null = null;
+  private searching = false;
 
   constructor() {
     this.worker = new Worker("/engine/stockfish-19-lite-single.js");
-    this.readyPromise = new Promise((resolve) => {
+    this.readyPromise = new Promise((resolve, reject) => {
       this.resolveReady = resolve;
+      this.worker.onerror = () =>
+        reject(new Error("Stockfish could not load. Refresh to try again."));
+      this.readyTimeout = setTimeout(
+        () => reject(new Error("Engine loading timed out. Refresh to try again.")),
+        20000,
+      );
     });
     this.worker.onmessage = (e) => {
       const line = String(e.data);
-      if (line.trim() === "readyok") this.resolveReady?.();
+      if (line.startsWith("bestmove")) {
+        this.searching = false;
+        this.resolveDrain?.();
+        this.resolveDrain = null;
+      }
+      if (line.trim() === "readyok") {
+        clearTimeout(this.readyTimeout);
+        this.resolveReady?.();
+      }
       this.onLine?.(line);
     };
     this.worker.postMessage("uci");
@@ -84,7 +107,13 @@ export class Engine {
     opts: AnalyzeOptions | number,
     onInfo?: (r: EngineResult) => void,
   ): Promise<EngineResult> {
-    const { movetime, depth } = typeof opts === "number" ? { movetime: opts, depth: 64 } : opts;
+    const {
+      movetime,
+      depth,
+      multipv = MULTIPV,
+      position,
+    } = typeof opts === "number" ? { movetime: opts, depth: 64 } : opts;
+    this.stop();
     const gen = ++this.generation;
     const whiteToMove = fen.split(" ")[1] === "w";
     const started = Date.now();
@@ -126,13 +155,22 @@ export class Engine {
         if (settled || gen !== this.generation) return;
         settled = true;
         this.onLine = null;
+        this.cancelSearch = null;
+        clearTimeout(safety);
         resolve(snapshot(bestMoveOverride));
       };
 
       // Safety net: never leave the UI hanging if the worker goes quiet.
       const safety = setTimeout(() => finish(), movetime + 4000);
 
-      this.onLine = (line) => {
+      this.cancelSearch = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(safety);
+        resolve(snapshot());
+      };
+
+      const handleLine = (line: string) => {
         if (gen !== this.generation) return;
         if (line.startsWith("info") && line.includes(" pv ")) {
           const d = line.match(/depth (\d+)/);
@@ -168,20 +206,39 @@ export class Engine {
         }
       };
 
-      void this.readyPromise.then(() => {
-        if (gen !== this.generation) return;
-        this.worker.postMessage(`position fen ${fen}`);
-        this.worker.postMessage(`go depth ${depth} movetime ${movetime}`);
-      });
+      void Promise.all([this.readyPromise, this.draining])
+        .then(() => {
+          if (gen !== this.generation) return;
+          this.onLine = handleLine;
+          this.searching = true;
+          this.worker.postMessage(`setoption name MultiPV value ${multipv}`);
+          const positionCommand = position
+            ? `position fen ${position.initialFen}${position.moves.length ? ` moves ${position.moves.join(" ")}` : ""}`
+            : `position fen ${fen}`;
+          this.worker.postMessage(positionCommand);
+          this.worker.postMessage(`go depth ${depth} movetime ${movetime}`);
+        })
+        .catch(() => finish());
     });
   }
 
   stop() {
+    this.cancelSearch?.();
+    this.cancelSearch = null;
     this.generation++;
-    this.worker.postMessage("stop");
+    this.onLine = null;
+    if (this.searching && !this.resolveDrain) {
+      this.draining = new Promise((resolve) => {
+        this.resolveDrain = resolve;
+      });
+      this.worker.postMessage("stop");
+    }
   }
 
   destroy() {
+    clearTimeout(this.readyTimeout);
+    this.stop();
+    this.resolveDrain?.();
     this.generation++;
     this.worker.terminate();
   }
