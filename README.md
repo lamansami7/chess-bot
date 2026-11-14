@@ -1,34 +1,43 @@
 # Chess Botrrmmt1
 
-make a chess.com bot  a chess engeine a very good one where like if i like i go to play chess.com and i am the chess start player then it should give me a move to make or if i want was not the one who started i should see the  oppents and move the opents i should moce the opens in the chess bot  tell me the move like it should ask me in the first time who is the starter you oor the opents and do that
+make a chess.com bot a chess engeine a very good one where like if i like i go to play chess.com and i am the chess start player then it should give me a move to make or if i want was not the one who started i should see the oppents and move the opents i should moce the opens in the chess bot tell me the move like it should ask me in the first time who is the starter you oor the opents and do that
 
 ## How it works
 
-1. Before the session, choose White or Black, and engine mode. Speed has one fixed setting: **As fast as possible**.
-2. **Maximum strength** (default) uses full-strength Stockfish 19, one principal variation, no randomized move selection, and no opening-book shortcuts. It prioritizes the shortest winning mate found by the search.
-3. Optional **Human-like** mode offers approximate 800–2800 playing styles and Balanced / Aggressive / Solid / Tricky preferences. These are not certified Elo ratings.
-4. Searches have a **250 ms thinking budget**, without added pacing delays. Initial engine loading, browser scheduling, and device speed can add latency. A shorter search may miss tactics that a longer search would find.
-5. The engine **automatically plays your side on this board** as soon as its search finishes. Enter the opponent’s reply by dragging their piece, and the engine responds automatically. The in-game page shows only the board and a scrolling move list, with separate You/Opponent columns labeled White/Black and the newest move highlighted. Two quiet icon controls undo an exchange or return to setup. Settings remain on the pre-game screen.
-6. Analysis cards, evaluations, engine details, position tools, branding, and setup controls are not displayed during the game. Loading/turn changes remain available to screen readers; errors appear only if something fails.
+1. Choose your side and one of eight human-style playing levels, from Beginner (800) to Grandmaster (2800). The labels are approximate settings, not measured or certified Elo ratings, and the engine does not simulate an actual person.
+2. Stockfish searches five candidate lines for approximately **750 ms**; selection blends its evaluations with positional heuristics and a small hand-curated opening preference. After the first ten plies, a Maia-2 blitz model trained on human games contributes move probabilities. These probabilities influence only Stockfish's legal candidates within the selected level's loss window. Known winning mates are prioritized. This hybrid is not identical to Maia's standalone predictions and has not been benchmarked for human move matching or Elo.
+3. On first use after ten plies, the browser downloads a roughly **43 MB** ONNX model from [dxg7's Maia model mirror](https://github.com/dxg7/maia-chess-models), plus a roughly 15 MB (uncompressed) ONNX Runtime Web binary from this app. Model inference and chess positions stay on the device; the mirror sees the download request. The model is SHA-256 verified. If it fails or times out, the app displays a notice and falls back to its built-in heuristic. The browser's normal HTTP cache may reuse downloads, but offline availability is not guaranteed.
+4. The engine plays its chosen move automatically on this board. Enter the other side's moves by dragging pieces. Undo an exchange or return to setup using the controls beside the board.
 
-The engine runs locally in a browser web worker. Maximum mode gives its search budget to one best line; Human-like mode searches five candidate lines and applies rating/style selection. All modes prioritize the shortest positive mate reported among their candidates. This is an improved Stockfish integration, not a newly trained model, and cannot guarantee a forced or globally shortest checkmate in every position.
+Maia-2's model groups input ratings below 1100 together, and all ratings 2000 and above together. The Stockfish loss window still changes between the eight levels. The app assumes both players have the selected level for Maia's two rating inputs. The opening remains heuristic because Maia-2's training excluded the first ten plies. [Maia research](https://www.microsoft.com/en-us/research/blog/the-human-side-of-ai-for-chess/) finds that models trained on human games predict human moves more closely than weakened traditional engines, but those results do not measure this hybrid. See [Maia-2](https://github.com/CSSLab/maia2), the [ONNX encoding and reference fixtures](https://github.com/IndieFoundry/maia2-onnx), and the [model mirror's license notice](https://github.com/dxg7/maia-chess-models).
+
+These levels cannot guarantee a win, human-like play, or avoid fair-play detection. Use this tool for practice or post-game analysis only. Do not use engine assistance in live games where the service prohibits it. If your account is suspended, contact the service's support about the suspension and follow its rules.
+
+### Opening research
+
+Chess.com describes 1.e4 and 1.d4 as the two leading first moves, with common replies including 1...e5 or 1...c5 against e4 and 1...d5 or 1...Nf6 against d4. It also describes 2.Nf3 Nc6 followed by Bc4, Bb5 or d4, and 2.c4 after d4 d5. See [Intro to Book Openings](https://www.chess.com/article/view/intro-to-book-openings-1). A [2023 study of Lichess games](https://www.nature.com/articles/s41598-023-31658-w) also identifies e4, d4 and c4 as common first moves. These sources describe moves played by people, not statistics on engine recommendations.
+
+The app uses a small hand-curated set of those example positions and modest, manually chosen multipliers—not measured frequencies. A move is only considered if Stockfish returned it as a legal candidate within the selected level's loss window; mate priority and the normal fallback still apply. Outside these positions, the opening preference is neutral. It does not download an opening database or claim to reproduce the population's exact choices.
 
 ### Engine reliability
 
 - Full initial-position + UCI move history is supplied on every search, so Stockfish can account for repetitions rather than seeing only a FEN snapshot.
-- Maximum mode uses the final UCI `bestmove`, even when the last intermediate `info` line differs. Legal final moves still work if no candidate information arrives.
 - All returned moves are checked against legal moves before automatic play, including promotion suffixes. Finished games are never advanced.
-- The shipped lightweight Stockfish network and 250 ms thinking budget are unchanged. These integration fixes do not retrain its neural network or establish an Elo improvement.
+- This is a Stockfish/Maia hybrid using an existing pretrained model, not a model trained by this project; short searches can miss tactics.
 
-Run a small tactical regression check against the actual shipped WASM (Node.js required):
+Run a tactical regression check against the shipped WASM (Node.js required):
 
 ```sh
 node scripts/benchmark-engine.mjs
 ```
 
-It checks White/Black mate in one, back-rank mate, winning a hanging queen, and promotion mate. This is a five-position smoke test, not a comprehensive strength benchmark or training run; wall-clock results depend on hardware.
+This is a small smoke test, not a comprehensive strength benchmark. To verify the external model and two reference predictions independently (without a browser), download the [model](https://dxg7.github.io/maia-chess-models/maia2_blitz.fp16.onnx) and run:
 
-Use for practice and analysis; follow the fair-play rules of any chess service.
+```sh
+node scripts/check-maia-model.mjs /path/to/maia2_blitz.fp16.onnx
+```
+
+This verifies the pinned bytes and output encoding, not actual human-likeness or browser network availability.
 
 ### Checks
 
@@ -38,7 +47,7 @@ npx tsc --noEmit
 npm run build
 ```
 
-Tests cover setup-to-game flow, automatic responses, undoing an exchange, cancellation on session reset, Black's first turn, human-mode settings, mate prioritization, maximum-strength selection, and cancellation of worker searches.
+Tests cover setup-to-game flow, automatic responses, undoing an exchange, cancellation on session reset, Black's first turn, human-style level selection, mate prioritization, engine move selection, and cancellation of worker searches.
 
 This project was built with [Lovable](https://lovable.dev).
 
