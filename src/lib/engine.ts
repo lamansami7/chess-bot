@@ -1,59 +1,188 @@
 // Browser-only wrapper around the Stockfish web worker served from /engine.
-export type EngineResult = { bestMove: string; scoreText: string; pv: string[] };
+//
+// The engine always searches at FULL strength (Skill 20, no strength limit)
+// with MultiPV so the UI can show the top lines. Human-like move choice
+// (rating / style / variety) happens in ./humanizer.ts on top of these
+// candidates — that keeps evaluation strong while the *choice* feels human.
+//
+// Search is depth-capped AND time-capped (`go depth D movetime T`): whichever
+// is reached first stops the search. That gives strong play in a bounded,
+// fast time budget instead of wandering until the movetime expires.
+
+export type Candidate = {
+  /** UCI move, e.g. "e2e4" or "e7e8q". */
+  uci: string;
+  /** Principal variation from this candidate, as UCI moves. */
+  pv: string[];
+  /** Score in centipawns from the SIDE TO MOVE's perspective (null if mate). */
+  scoreCp: number | null;
+  /** Mate distance in moves from the SIDE TO MOVE's perspective (null if cp). */
+  mate: number | null;
+  /** Depth this candidate was last seen at. */
+  depth: number;
+  /** MultiPV index (1 = best). */
+  multipv: number;
+};
+
+export type EngineResult = {
+  bestMove: string;
+  /** Score from WHITE's perspective, e.g. "+0.35" or "M3". */
+  scoreText: string;
+  /** Best candidate's PV as UCI moves. */
+  pv: string[];
+  /** Top candidates, best first. */
+  candidates: Candidate[];
+  /** Deepest depth reached. */
+  depth: number;
+  nodes: number;
+  nps: number;
+  elapsedMs: number;
+};
+
+export type AnalyzeOptions = {
+  /** Hard time budget in ms. */
+  movetime: number;
+  /** Depth cap — search stops as soon as this depth completes. */
+  depth: number;
+};
+
+const MULTIPV = 5;
 
 export class Engine {
   private worker: Worker;
+  private readyPromise: Promise<void>;
+  private resolveReady: (() => void) | null = null;
   private onLine: ((line: string) => void) | null = null;
+  private generation = 0;
 
   constructor() {
     this.worker = new Worker("/engine/stockfish-19-lite-single.js");
-    this.worker.onmessage = (e) => this.onLine?.(String(e.data));
+    this.readyPromise = new Promise((resolve) => {
+      this.resolveReady = resolve;
+    });
+    this.worker.onmessage = (e) => {
+      const line = String(e.data);
+      if (line.trim() === "readyok") this.resolveReady?.();
+      this.onLine?.(line);
+    };
     this.worker.postMessage("uci");
+    this.worker.postMessage(`setoption name MultiPV value ${MULTIPV}`);
     this.worker.postMessage("setoption name Skill Level value 20");
-    this.worker.postMessage("setoption name Hash value 256");
     this.worker.postMessage("setoption name UCI_LimitStrength value false");
-    this.worker.postMessage("setoption name Move Overhead value 50");
+    this.worker.postMessage("setoption name Hash value 128");
+    this.worker.postMessage("setoption name Move Overhead value 30");
     this.worker.postMessage("ucinewgame");
     this.worker.postMessage("isready");
   }
 
-  analyze(fen: string, movetime: number, onInfo: (r: EngineResult) => void): Promise<EngineResult> {
-    this.worker.postMessage("stop");
+  ready(): Promise<void> {
+    return this.readyPromise;
+  }
+
+  analyze(
+    fen: string,
+    opts: AnalyzeOptions | number,
+    onInfo?: (r: EngineResult) => void,
+  ): Promise<EngineResult> {
+    const { movetime, depth } = typeof opts === "number" ? { movetime: opts, depth: 64 } : opts;
+    const gen = ++this.generation;
     const whiteToMove = fen.split(" ")[1] === "w";
-    let last: EngineResult = { bestMove: "", scoreText: "", pv: [] };
+    const started = Date.now();
+    const byMultipv = new Map<number, Candidate>();
+    let bestDepth = 0;
+    let nodes = 0;
+    let nps = 0;
+
+    const snapshot = (bestMoveOverride?: string): EngineResult => {
+      const candidates = [...byMultipv.values()].sort((a, b) => a.multipv - b.multipv);
+      const best = candidates[0];
+      const bestMove = bestMoveOverride ?? best?.uci ?? "";
+      const pv = best?.pv ?? [];
+      let scoreText = "—";
+      if (best) {
+        if (best.mate !== null) {
+          const m = best.mate * (whiteToMove ? 1 : -1);
+          scoreText = `M${m}`;
+        } else if (best.scoreCp !== null) {
+          const v = (best.scoreCp * (whiteToMove ? 1 : -1)) / 100;
+          scoreText = (v > 0 ? "+" : "") + v.toFixed(2);
+        }
+      }
+      return {
+        bestMove,
+        scoreText,
+        pv,
+        candidates,
+        depth: bestDepth,
+        nodes,
+        nps,
+        elapsedMs: Date.now() - started,
+      };
+    };
+
     return new Promise((resolve) => {
+      let settled = false;
+      const finish = (bestMoveOverride?: string) => {
+        if (settled || gen !== this.generation) return;
+        settled = true;
+        this.onLine = null;
+        resolve(snapshot(bestMoveOverride));
+      };
+
+      // Safety net: never leave the UI hanging if the worker goes quiet.
+      const safety = setTimeout(() => finish(), movetime + 4000);
+
       this.onLine = (line) => {
+        if (gen !== this.generation) return;
         if (line.startsWith("info") && line.includes(" pv ")) {
+          const d = line.match(/depth (\d+)/);
+          const mp = line.match(/multipv (\d+)/);
           const cp = line.match(/score cp (-?\d+)/);
           const mate = line.match(/score mate (-?\d+)/);
-          const pv = (line.split(" pv ")[1] ?? "").trim().split(" ");
-          let scoreText = last.scoreText;
-          if (cp) {
-            const v = (parseInt(cp[1] ?? "0") / 100) * (whiteToMove ? 1 : -1);
-            scoreText = (v > 0 ? "+" : "") + v.toFixed(2);
-          } else if (mate) {
-            const m = parseInt(mate[1] ?? "0") * (whiteToMove ? 1 : -1);
-            scoreText = `M${m}`;
-          }
-          last = { bestMove: pv[0] ?? "", scoreText, pv };
-          onInfo(last);
+          const nd = line.match(/nodes (\d+)/);
+          const ns = line.match(/nps (\d+)/);
+          const pvPart = (line.split(" pv ")[1] ?? "").trim();
+          if (!d || !mp || !pvPart) return;
+          const depthNow = parseInt(d[1] ?? "0", 10);
+          if (depthNow < 1) return;
+          const pv = pvPart.split(/\s+/);
+          const uci = pv[0] ?? "";
+          if (!uci) return;
+          const candidate: Candidate = {
+            uci,
+            pv,
+            scoreCp: cp ? parseInt(cp[1] ?? "0", 10) : null,
+            mate: mate ? parseInt(mate[1] ?? "0", 10) : null,
+            depth: depthNow,
+            multipv: parseInt(mp[1] ?? "1", 10),
+          };
+          byMultipv.set(candidate.multipv, candidate);
+          if (depthNow > bestDepth) bestDepth = depthNow;
+          if (nd) nodes = parseInt(nd[1] ?? "0", 10);
+          if (ns) nps = parseInt(ns[1] ?? "0", 10);
+          onInfo?.(snapshot());
         } else if (line.startsWith("bestmove")) {
+          clearTimeout(safety);
           const bm = line.split(" ")[1];
-          last = { ...last, bestMove: bm && bm !== "(none)" ? bm : "" };
-          this.onLine = null;
-          resolve(last);
+          finish(bm && bm !== "(none)" ? bm : undefined);
         }
       };
-      this.worker.postMessage(`position fen ${fen}`);
-      this.worker.postMessage(`go movetime ${movetime}`);
+
+      void this.readyPromise.then(() => {
+        if (gen !== this.generation) return;
+        this.worker.postMessage(`position fen ${fen}`);
+        this.worker.postMessage(`go depth ${depth} movetime ${movetime}`);
+      });
     });
   }
 
   stop() {
+    this.generation++;
     this.worker.postMessage("stop");
   }
 
   destroy() {
+    this.generation++;
     this.worker.terminate();
   }
 }

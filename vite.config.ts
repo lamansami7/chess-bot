@@ -15,4 +15,10 @@ export default defineConfig({
     // nitro/vite builds from this
     server: { entry: "server" },
   },
+  vite: {
+    server: {
+      // Allow the sandboxed preview host (Vite 8 blocks unknown hosts with 403).
+      allowedHosts: true,
+    },
+  },
 });
