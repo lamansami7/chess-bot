@@ -91,6 +91,54 @@ describe("pickHumanMove", () => {
   });
 });
 
+describe("human-style positional preferences", () => {
+  // For tied engine evaluations, sample every bucket deterministically instead
+  // of relying on random draws. Neither preference bypasses the loss window.
+  const share = (fen: string, candidates: Candidate[], move: string) => {
+    let count = 0;
+    for (let i = 0; i < 100; i++) {
+      if (pickHumanMove(fen, candidates, 1600, "balanced", () => (i + 0.5) / 100)?.uci === move)
+        count++;
+    }
+    return count;
+  };
+
+  it("prefers development to an equally evaluated non-central pawn move for both colors", () => {
+    expect(share(START, [cand("g1f3", 0, 1), cand("a2a3", 0, 2)], "g1f3")).toBeGreaterThan(50);
+    const black = new Chess();
+    black.move("e4");
+    expect(share(black.fen(), [cand("g8f6", 0, 1), cand("a7a6", 0, 2)], "g8f6")).toBeGreaterThan(
+      50,
+    );
+  });
+
+  it("favors a central pawn push over an equally evaluated flank push", () => {
+    expect(share(START, [cand("e2e4", 0, 1), cand("a2a3", 0, 2)], "e2e4")).toBeGreaterThan(50);
+  });
+
+  it("prefers castling over an equally evaluated quiet rook move", () => {
+    const fen = "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1";
+    expect(share(fen, [cand("e1g1", 0, 1), cand("a1a2", 0, 2)], "e1g1")).toBeGreaterThan(50);
+  });
+
+  it("discounts an undefended attacked piece even when it moves to the center", () => {
+    const fen = "4k3/8/8/3p4/8/8/P3P3/4K3 w - - 0 1";
+    expect(share(fen, [cand("e2e4", 0, 1), cand("a2a3", 0, 2)], "e2e4")).toBeLessThan(50);
+  });
+
+  it("discourages a quiet early queen move when a similarly evaluated alternative exists", () => {
+    const g = new Chess();
+    g.move("e4");
+    g.move("e5");
+    expect(share(g.fen(), [cand("d1h5", 0, 1), cand("a2a3", 0, 2)], "d1h5")).toBeLessThan(50);
+  });
+
+  it("does not treat a clearly worse developing move as attractive", () => {
+    const candidates = [cand("a2a3", 100, 1), cand("g1f3", -500, 2)];
+    expect(share(START, candidates, "g1f3")).toBe(0);
+  });
+});
+
 describe("explainMove", () => {
   it("explains pawn pushes, development and castling in human words", () => {
     expect(explainMove(START, "e2e4")).toMatch(/center/i);
@@ -101,7 +149,12 @@ describe("explainMove", () => {
     const g = new Chess();
     g.move("e4");
     g.move("d5");
-    expect(explainMove(g.fen(), "e4d5")).toMatch(/Wins a pawn/i);
+    expect(explainMove(g.fen(), "e4d5")).toMatch(/Captures a pawn/i);
+  });
+
+  it("names the actual promoted piece", () => {
+    const fen = "7k/P7/6K1/8/8/8/8/8 w - - 0 1";
+    expect(explainMove(fen, "a7a8n")).toMatch(/knight/i);
   });
 
   it("explains castling", () => {
@@ -166,5 +219,32 @@ describe("maximum strength and mate priority", () => {
   it("does not mistake a losing mate for a winning one", () => {
     const candidates = [cand("e2e4", 30, 1), { ...cand("d2d4", 0, 2), scoreCp: null, mate: -2 }];
     expect(pickHumanMove(START, candidates, 3200, "aggressive")?.uci).toBe("e2e4");
+  });
+});
+
+describe("human model weighting", () => {
+  const candidates = [cand("g1f3", 20, 1), cand("b1c3", 20, 2)];
+  const weights = [
+    { uci: "g1f3", p: 0.05 },
+    { uci: "b1c3", p: 0.95 },
+  ];
+
+  it("favors the model's predicted move among comparably strong legal candidates", () => {
+    const withoutModel = pickHumanMove(START, candidates, 1600, "balanced", () => 0.5);
+    const withModel = pickHumanMove(START, candidates, 1600, "balanced", () => 0.5, weights);
+    expect(withoutModel?.uci).toBe("g1f3");
+    expect(withModel?.uci).toBe("b1c3");
+  });
+
+  it("ignores incomplete predictions, rejects poor moves and preserves mate priority", () => {
+    expect(
+      pickHumanMove(START, candidates, 1600, "balanced", () => 0.5, weights.slice(1))?.uci,
+    ).toBe(pickHumanMove(START, candidates, 1600, "balanced", () => 0.5)?.uci);
+    const poor = [cand("g1f3", 100, 1), cand("b1c3", -500, 2)];
+    expect(pickHumanMove(START, poor, 800, "balanced", () => 0.999, weights)?.uci).toBe("g1f3");
+    const mate = { ...cand("g1f3", 0, 1), scoreCp: null, mate: 1 };
+    expect(
+      pickHumanMove(START, [mate, candidates[1]!], 1600, "balanced", () => 0.999, weights)?.uci,
+    ).toBe("g1f3");
   });
 });

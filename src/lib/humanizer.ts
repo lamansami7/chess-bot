@@ -1,22 +1,11 @@
-// Human-like move selection on top of full-strength engine candidates.
-//
-// Stockfish at Skill 20 always plays the #1 move — perfect and robotic.
-// Humans don't: they pick among several near-best moves, favour moves that
-// fit their style (tactical, solid, tricky), and occasionally miss.
-// This module reproduces that behaviour:
-//
-//   1. Filter candidates to a rating-dependent loss window (a 2800 player
-//      never plays a move that drops 200cp; an 800 player sometimes does).
-//   2. Weight the survivors by exp(-loss / temperature) so better moves are
-//      more likely but 2nd/3rd best moves still happen naturally.
-//   3. Multiply by style preferences (aggressive loves captures/checks,
-//      solid loves quiet developing moves, tricky loves checks and breaks).
-//   4. Pick weighted-random and explain the move in plain human words.
-//
-// Everything here is pure and unit-tested (see humanizer.test.ts).
+// Heuristic human-style selection from Stockfish candidates. These weights are
+// not trained on human games and do not predict a player's actual moves.
+// Search scores and a level-dependent loss window remain the primary guardrails.
 
 import { Chess } from "chess.js";
 import type { Candidate } from "./engine";
+import { openingPreference } from "./opening-prior";
+import type { HumanProbability } from "./maia";
 
 export type HumanStyle = "balanced" | "aggressive" | "solid" | "tricky";
 
@@ -40,7 +29,9 @@ export const STYLE_INFO: Record<HumanStyle, { label: string; blurb: string }> = 
 
 export const RATING_PRESETS = [
   { rating: 800, label: "Beginner" },
+  { rating: 1000, label: "Improver" },
   { rating: 1200, label: "Club" },
+  { rating: 1400, label: "Skilled" },
   { rating: 1600, label: "Advanced" },
   { rating: 2000, label: "Expert" },
   { rating: 2400, label: "Master" },
@@ -104,7 +95,12 @@ type MoveInfo = {
   isCastle: boolean;
   isPromotion: boolean;
   moveNumber: number;
-  isSacrifice: boolean;
+  isHigherValueCapture: boolean;
+  isDevelopment: boolean;
+  isCentralPawn: boolean;
+  isEarlyQueenMove: boolean;
+  isUndefendedUnderAttack: boolean;
+  promotion: string | undefined;
 };
 
 function inspectMove(fen: string, uci: string): MoveInfo | null {
@@ -115,14 +111,17 @@ function inspectMove(fen: string, uci: string): MoveInfo | null {
       to: uci.slice(2, 4),
       promotion: uci[4] || "q",
     });
-    const captured = (m as { captured?: string }).captured;
+    const captured = m.captured;
     const moverValue = PIECE_VALUE[m.piece] ?? 0;
     const capturedValue = captured ? (PIECE_VALUE[captured] ?? 0) : 0;
-    const rawMoveNumber = (g as unknown as { moveNumber?: unknown }).moveNumber;
-    const moveNumber =
-      typeof rawMoveNumber === "function"
-        ? Number((rawMoveNumber as () => unknown).call(g))
-        : Number(rawMoveNumber ?? 1);
+    // Use the position before the move: chess.js increments the full-move
+    // number after Black moves, which otherwise skews the opening boundary.
+    const moveNumber = Number(fen.split(" ")[5] ?? 1);
+    const homeRank = m.color === "w" ? "1" : "8";
+    const isDevelopment =
+      (m.piece === "n" && ["b", "g"].some((file) => m.from === `${file}${homeRank}`)) ||
+      (m.piece === "b" && ["c", "f"].some((file) => m.from === `${file}${homeRank}`));
+    const opponent = m.color === "w" ? "b" : "w";
     return {
       san: m.san,
       piece: m.piece,
@@ -131,8 +130,14 @@ function inspectMove(fen: string, uci: string): MoveInfo | null {
       isMate: m.san.includes("#"),
       isCastle: m.flags.includes("k") || m.flags.includes("q"),
       isPromotion: m.flags.includes("p"),
+      promotion: m.promotion,
       moveNumber: Number.isFinite(moveNumber) ? moveNumber : 1,
-      isSacrifice: !!captured && moverValue > capturedValue + 50,
+      isHigherValueCapture: !!captured && moverValue > capturedValue + 50,
+      isDevelopment,
+      isCentralPawn: m.piece === "p" && ["d4", "e4", "d5", "e5"].includes(m.to),
+      isEarlyQueenMove: m.piece === "q" && moveNumber <= 8,
+      isUndefendedUnderAttack:
+        m.piece !== "k" && g.isAttacked(m.to, opponent) && !g.isAttacked(m.to, m.color),
     };
   } catch {
     return null;
@@ -140,17 +145,23 @@ function inspectMove(fen: string, uci: string): MoveInfo | null {
 }
 
 function styleMultiplier(info: MoveInfo, style: HumanStyle): number {
-  const { piece, captured, isCheck, isCastle, isPromotion, moveNumber, isSacrifice } = info;
+  const { piece, captured, isCheck, isCastle, isPromotion, moveNumber, isHigherValueCapture } =
+    info;
   let w = 1;
-  // Natural developing bonus in the opening (knights/bishops out early).
-  if (moveNumber <= 12 && (piece === "n" || piece === "b")) w *= 1.2;
+  // Modest positional preferences only; engine evaluations and the rating
+  // window still dominate. A square being attacked is not proof of a blunder.
+  if (moveNumber <= 12 && info.isDevelopment) w *= 1.35;
+  if (moveNumber <= 12 && info.isCentralPawn) w *= 1.2;
+  if (moveNumber <= 12 && isCastle) w *= 1.3;
+  if (info.isEarlyQueenMove && !isCheck && !captured) w *= 0.8;
+  if (info.isUndefendedUnderAttack) w *= 0.7;
   if (isPromotion) w *= 1.3;
 
   switch (style) {
     case "aggressive":
       if (captured) w *= 1.7;
       if (isCheck) w *= 1.6;
-      if (isSacrifice) w *= 1.5;
+      if (isHigherValueCapture) w *= 1.5;
       if (piece === "p") w *= 1.25;
       break;
     case "solid":
@@ -177,7 +188,8 @@ function styleMultiplier(info: MoveInfo, style: HumanStyle): number {
 export function explainMove(fen: string, uci: string): string {
   const info = inspectMove(fen, uci);
   if (!info) return "A natural move in this position.";
-  const { san, piece, captured, isCheck, isMate, isCastle, isPromotion, moveNumber } = info;
+  const { piece, captured, isCheck, isMate, isCastle, isPromotion, isDevelopment, promotion } =
+    info;
   const pieceName = PIECE_NAME[piece] ?? "piece";
 
   if (isMate) return "Checkmate — game over.";
@@ -186,15 +198,11 @@ export function explainMove(fen: string, uci: string): string {
       ? "Castles kingside to safety."
       : "Castles queenside to safety.";
   }
-  if (isPromotion) return "Promotes to a queen.";
-  if (captured && isCheck) return `Wins a ${PIECE_NAME[captured]} with check.`;
-  if (captured) {
-    return captured === "p" ? "Wins a pawn." : `Wins a ${PIECE_NAME[captured]}.`;
-  }
-  if (isCheck) return "Checks the king and gains a tempo.";
-  if (moveNumber <= 12 && (piece === "n" || piece === "b")) {
-    return `Develops the ${pieceName} toward the center.`;
-  }
+  if (isPromotion) return `Promotes to a ${PIECE_NAME[promotion ?? "q"]}.`;
+  if (captured && isCheck) return `Captures a ${PIECE_NAME[captured]} with check.`;
+  if (captured) return `Captures a ${PIECE_NAME[captured]}.`;
+  if (isCheck) return "Checks the king.";
+  if (isDevelopment) return `Develops the ${pieceName}.`;
   if (piece === "p") {
     const fromRank = uci[1];
     const isDoublePush =
@@ -204,8 +212,8 @@ export function explainMove(fen: string, uci: string): string {
       ? "Fights for the center with a pawn push."
       : "Pushes the pawn to gain space.";
   }
-  if (piece === "k") return "Moves the king toward safety.";
-  return `Solid, natural move with the ${pieceName}.`;
+  if (piece === "k") return "Moves the king.";
+  return `Moves the ${pieceName}.`;
 }
 
 export function qualityOf(lossCp: number): MoveQuality {
@@ -225,6 +233,7 @@ export function pickHumanMove(
   rating: number,
   style: HumanStyle,
   rng: () => number = Math.random,
+  humanProbabilities?: HumanProbability[],
 ): HumanPick | null {
   if (!candidates.length) return null;
   const sorted = [...candidates].sort((a, b) => a.multipv - b.multipv);
@@ -248,12 +257,25 @@ export function pickHumanMove(
   const bestScore = scoreOf(sorted[0]!);
   const { temperature, window } = ratingParams(rating);
 
+  const probabilities = new Map(
+    (humanProbabilities ?? [])
+      .filter(({ p }) => Number.isFinite(p) && p >= 0)
+      .map(({ uci, p }) => [uci, p]),
+  );
+  const maxProbability = Math.max(0, ...probabilities.values());
+  // Model influence is applied only when all candidates have valid scores;
+  // incomplete or malformed predictions fall back to the existing heuristic.
+  const useModel = maxProbability > 0 && sorted.every((c) => probabilities.has(c.uci));
   const pool = sorted
     .map((c) => {
       const loss = Math.max(0, bestScore - scoreOf(c));
       const info = inspectMove(fen, c.uci);
       const styleW = info ? styleMultiplier(info, style) : 1;
-      const weight = Math.exp(-loss / temperature) * styleW;
+      const humanWeight = useModel
+        ? Math.pow(Math.max(probabilities.get(c.uci)! / maxProbability, 0.001), 0.8)
+        : 1;
+      const weight =
+        Math.exp(-loss / temperature) * styleW * openingPreference(fen, c.uci) * humanWeight;
       return { candidate: c, loss, weight, info };
     })
     .filter((p) => p.loss <= window || p.candidate.multipv === 1);

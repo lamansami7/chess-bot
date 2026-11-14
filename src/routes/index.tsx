@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Chess, type Square } from "chess.js";
 import { Chessboard } from "react-chessboard";
 import type { Engine } from "@/lib/engine";
+import type { MaiaEngine, HumanProbability } from "@/lib/maia";
 import {
   ArrowRight,
   Check,
@@ -12,12 +13,10 @@ import {
   Settings2,
   Shield,
   Sparkles,
-  Swords,
   Zap,
 } from "lucide-react";
-import { bookMove } from "@/lib/openings";
 import { selectEngineMove } from "@/lib/move-policy";
-import { pickHumanMove, RATING_PRESETS, STYLE_INFO, type HumanStyle } from "@/lib/humanizer";
+import { RATING_PRESETS } from "@/lib/humanizer";
 
 const pieceImgs = import.meta.glob("@/assets/pieces/*.png", {
   eager: true,
@@ -45,7 +44,7 @@ export const Route = createFileRoute("/")({
       { property: "og:title", content: "Move Coach — Find your next brilliant move" },
       {
         property: "og:description",
-        content: "Natural move suggestions from a fast, strong engine. Pick a rating and style.",
+        content: "Explore eight human-style playing levels for practice and analysis.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -56,21 +55,22 @@ export const Route = createFileRoute("/")({
 
 type Side = "w" | "b";
 // One low-latency search budget; no extra pacing or speed menus.
-const FAST_MOVE_MS = 250;
+const FAST_MOVE_MS = 750;
 
 function Index() {
   const [setupSide, setSetupSide] = useState<Side>("w");
-  const [maximum, setMaximum] = useState(true);
   const [mySide, setMySide] = useState<Side | null>(null);
   const [orientation, setOrientation] = useState<"white" | "black">("white");
   const [game, setGame] = useState(() => new Chess());
-  const [rating, setRating] = useState(2800);
-  const [style, setStyle] = useState<HumanStyle>("balanced");
+  const [rating, setRating] = useState(2000);
   const [thinking, setThinking] = useState(false);
   const [engineError, setEngineError] = useState("");
   const [searchError, setSearchError] = useState("");
   const [engineReady, setEngineReady] = useState(false);
   const engineRef = useRef<Engine | null>(null);
+  const maiaRef = useRef<MaiaEngine | null>(null);
+  const maiaFailed = useRef(false);
+  const [maiaStatus, setMaiaStatus] = useState<"idle" | "loading" | "ready" | "fallback">("idle");
 
   useEffect(() => {
     let alive = true;
@@ -92,6 +92,8 @@ function Index() {
       alive = false;
       engineRef.current?.destroy();
       engineRef.current = null;
+      maiaRef.current?.destroy();
+      maiaRef.current = null;
     };
   }, []);
 
@@ -102,14 +104,6 @@ function Index() {
     setSearchError("");
     if (!engineReady || !myTurn || game.isGameOver()) return;
     let cancelled = false;
-
-    const book = maximum ? null : bookMove(fen);
-    if (book) {
-      autoPlay(book);
-      return () => {
-        cancelled = true;
-      };
-    }
 
     // Functional update plus a position guard prevents a late result from
     // moving on a reset/imported board. Preserve PGN history and repetitions.
@@ -130,17 +124,43 @@ function Index() {
       if (!eng) return;
       setThinking(true);
       const played = game.history({ verbose: true });
-      const result = await eng.analyze(fen, {
-        movetime: FAST_MOVE_MS,
-        depth: 64,
-        multipv: maximum ? 1 : 5,
-        position: {
-          initialFen: played[0]?.before ?? fen,
-          moves: played.map((move) => move.lan),
-        },
-      });
+      const search = eng
+        .analyze(fen, {
+          movetime: FAST_MOVE_MS,
+          depth: 64,
+          multipv: 5,
+          position: {
+            initialFen: played[0]?.before ?? fen,
+            moves: played.map((move) => move.lan),
+          },
+        })
+        .catch(() => null);
+      // Maia-2's training excludes the first ten plies; use the curated opening
+      // preference there and only load the larger model for later positions.
+      let probabilities: HumanProbability[] | undefined;
+      if (played.length >= 10 && !maiaFailed.current) {
+        if (!maiaRef.current) setMaiaStatus("loading");
+        try {
+          const { MaiaEngine } = await import("@/lib/maia");
+          if (cancelled) return;
+          maiaRef.current ??= new MaiaEngine();
+          probabilities = await maiaRef.current.predict(fen, rating);
+          if (!cancelled) setMaiaStatus("ready");
+        } catch {
+          if (!cancelled) {
+            maiaFailed.current = true;
+            maiaRef.current?.destroy();
+            maiaRef.current = null;
+            setMaiaStatus("fallback");
+          }
+        }
+      }
+      const result = await search;
       if (cancelled) return;
-      const move = selectEngineMove(game, result, maximum, rating, style);
+      if (!result) throw new Error("Analysis failed");
+      const move = probabilities
+        ? selectEngineMove(game, result, false, rating, "balanced", probabilities)
+        : selectEngineMove(game, result, false, rating, "balanced");
       setThinking(false);
       if (!move) {
         setSearchError(
@@ -162,7 +182,7 @@ function Index() {
       setThinking(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fen, myTurn, rating, style, maximum, engineReady]);
+  }, [fen, myTurn, rating, engineReady]);
 
   function tryMove(from: string, to: string, promotion = "q") {
     if (!mySide || game.turn() === mySide || game.isGameOver()) return false;
@@ -295,95 +315,39 @@ function Index() {
             </fieldset>
             <fieldset>
               <legend>
-                <span className="step-number">02</span> How strong should the engine be?
+                <span className="step-number">02</span> Choose a human-style level
               </legend>
-              <div className="choice-grid two">
-                <button
-                  aria-pressed={maximum}
-                  className={`choice ${maximum ? "selected" : ""}`}
-                  onClick={() => setMaximum(true)}
-                >
-                  <Crown size={20} />
-                  <span>
-                    <strong>Maximum strength</strong>
-                    <small>Best line. Shortest found mate.</small>
-                  </span>
-                </button>
-                <button
-                  aria-pressed={!maximum}
-                  className={`choice ${!maximum ? "selected" : ""}`}
-                  onClick={() => setMaximum(false)}
-                >
-                  <Swords size={20} />
-                  <span>
-                    <strong>Human-like</strong>
-                    <small>Choose a level and style</small>
-                  </span>
-                </button>
-              </div>
-              {!maximum && (
-                <div className="human-options">
-                  <label htmlFor="rating">
-                    Playing level <strong>{rating}</strong>
-                  </label>
-                  <input
-                    id="rating"
-                    type="range"
-                    min="800"
-                    max="2800"
-                    step="100"
-                    value={rating}
-                    onChange={(e) => setRating(+e.target.value)}
-                  />
-                  <div className="flex flex-wrap gap-2">
-                    {RATING_PRESETS.map((p) => (
-                      <button
-                        key={p.rating}
-                        className={`mini-choice ${rating === p.rating ? "selected" : ""}`}
-                        onClick={() => setRating(p.rating)}
-                      >
-                        {p.label}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="choice-grid two mt-3">
-                    {(Object.keys(STYLE_INFO) as HumanStyle[]).map((s) => (
-                      <button
-                        key={s}
-                        className={`choice ${style === s ? "selected" : ""}`}
-                        onClick={() => setStyle(s)}
-                        aria-pressed={style === s}
-                      >
-                        <span>
-                          <strong>{STYLE_INFO[s].label}</strong>
-                          <small>{STYLE_INFO[s].blurb}</small>
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                  <p className="field-note">
-                    Levels are approximate styles, not certified Elo ratings.
-                  </p>
-                </div>
-              )}
-            </fieldset>
-            <fieldset>
-              <legend>
-                <span className="step-number">03</span> Move speed
-              </legend>
-              <div className="choice selected">
-                <Zap size={20} />
-                <span>
-                  <strong>As fast as possible</strong>
-                  <small>Automatic moves · about 0.25s of engine thinking</small>
-                </span>
-                <Check size={16} className="ml-auto" />
+              <div className="choice-grid two" aria-label="Human-style levels">
+                {RATING_PRESETS.map((preset) => (
+                  <button
+                    type="button"
+                    key={preset.rating}
+                    aria-pressed={rating === preset.rating}
+                    className={`choice level-choice ${rating === preset.rating ? "selected" : ""}`}
+                    onClick={() => setRating(preset.rating)}
+                  >
+                    <span>
+                      <strong>{preset.label}</strong>
+                      <small>Approx. {preset.rating}</small>
+                    </span>
+                    {rating === preset.rating && <Check size={16} />}
+                  </button>
+                ))}
               </div>
               <p className="field-note">
-                The engine plays your move on this board automatically. No confirmation button.
-                Startup and device speed can add time; faster searches can miss deeper tactics.
+                Eight approximate playing levels, not certified Elo ratings or a simulation of a
+                real person. The engine favors common openings, development, central play and king
+                safety. Stronger levels favor highly rated moves; no level guarantees a win.
               </p>
             </fieldset>
+            <p className="field-note">
+              Moves are played automatically on this board after about 0.75 seconds of analysis.
+              After five moves per side, Maia-2 adds a human-game-trained preference. The first use
+              downloads a 43 MB model from dxg7.github.io, plus a browser runtime; it runs on your
+              device. If unavailable, the built-in heuristic is used instead. Maia's rating input
+              groups all levels below 1100 together and all levels 2000 and above together; the
+              engine settings still vary by level.
+            </p>
             <button
               className="btn-primary start-button"
               onClick={() => {
@@ -394,8 +358,8 @@ function Index() {
               Let’s find your next move <ArrowRight size={19} />
             </button>
             <p className="setup-footnote">
-              <Shield size={13} /> Built for practice and analysis. Follow fair-play rules in live
-              games.
+              <Shield size={13} /> For practice and post-game analysis only. Do not use engine
+              assistance during live games where it is prohibited.
             </p>
           </section>
         </main>
@@ -510,6 +474,10 @@ function Index() {
             title="New session"
             onClick={() => {
               if (window.confirm("End this game and return to setup?")) {
+                maiaRef.current?.destroy();
+                maiaRef.current = null;
+                maiaFailed.current = false;
+                setMaiaStatus("idle");
                 setGame(new Chess());
                 setMySide(null);
               }
@@ -524,6 +492,15 @@ function Index() {
             ? ` · ${lastMove.color === mySide ? "You" : "Opponent"} played ${lastMove.san}`
             : ""}
         </p>
+        {maiaStatus !== "idle" && (
+          <p role="status" className="focus-model-status">
+            {maiaStatus === "loading"
+              ? "Loading the human-move model (first download may take a while)…"
+              : maiaStatus === "ready"
+                ? "Human-move model active"
+                : "Human-move model unavailable; using the built-in heuristic."}
+          </p>
+        )}
         {(engineError || searchError) && (
           <p role="alert" className="focus-error">
             {engineError || searchError}

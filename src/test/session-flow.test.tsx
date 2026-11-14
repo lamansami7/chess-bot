@@ -2,7 +2,23 @@ import { act, type ComponentType } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { analyze } = vi.hoisted(() => ({ analyze: vi.fn() }));
+const { analyze, selectMove, predict, destroyMaia } = vi.hoisted(() => ({
+  analyze: vi.fn(),
+  selectMove: vi.fn(),
+  predict: vi.fn(),
+  destroyMaia: vi.fn(),
+}));
+vi.mock("@/lib/maia", () => ({
+  MaiaEngine: class {
+    predict = predict;
+    destroy = destroyMaia;
+  },
+}));
+vi.mock("@/lib/move-policy", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/move-policy")>();
+  selectMove.mockImplementation(actual.selectEngineMove);
+  return { ...actual, selectEngineMove: selectMove };
+});
 vi.mock("@/lib/engine", () => ({
   Engine: class {
     ready = () => Promise.resolve();
@@ -21,6 +37,21 @@ vi.mock("react-chessboard", () => ({
       <button onClick={() => options.onPieceDrop({ sourceSquare: "e7", targetSquare: "e5" })}>
         Opponent e5
       </button>
+      {(
+        [
+          ["b8", "c6", "Nc6"],
+          ["g8", "f6", "Nf6"],
+          ["f8", "e7", "Be7"],
+          ["e8", "g8", "O-O"],
+        ] as const
+      ).map(([from, to, san]) => (
+        <button
+          key={san}
+          onClick={() => options.onPieceDrop({ sourceSquare: from, targetSquare: to })}
+        >
+          Opponent {san}
+        </button>
+      ))}
     </div>
   ),
 }));
@@ -43,6 +74,9 @@ const click = async (text: string) => {
 
 beforeEach(async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  selectMove.mockClear();
+  predict.mockReset().mockResolvedValue([{ uci: "b1c3", p: 1 }]);
+  destroyMaia.mockClear();
   analyze.mockReset().mockImplementation(async (fen: string) => {
     const firstMove = fen.split(" ")[5] === "1";
     const uci = firstMove ? "e2e4" : "g1f3";
@@ -74,14 +108,14 @@ afterEach(async () => {
 describe("session setup and focused game", () => {
   it("collects settings before starting, then shows only the board and both players’ moves", async () => {
     expect(container.textContent).toContain("Which side are you playing?");
-    expect(container.textContent).toContain("As fast as possible");
+    expect(container.textContent).toContain("Choose a human-style level");
     expect(container.querySelector('[data-testid="board"]')).toBeNull();
     expect(analyze).not.toHaveBeenCalled();
     await click("Let’s find your next move");
     expect(analyze).toHaveBeenCalledWith(expect.any(String), {
-      movetime: 250,
+      movetime: 750,
       depth: 64,
-      multipv: 1,
+      multipv: 5,
       position: { initialFen: expect.any(String), moves: [] },
     });
     expect(container.querySelector('[data-testid="board"]')).not.toBeNull();
@@ -156,12 +190,117 @@ describe("session setup and focused game", () => {
       "YouBlack",
     ]);
   });
-  it("exposes human level and style choices only when human-like mode is selected", async () => {
-    expect(container.querySelector("#rating")).toBeNull();
-    await click("Human-like");
-    expect(container.querySelector("#rating")).not.toBeNull();
-    expect(container.textContent).toContain("Aggressive");
-    await click("Maximum strength");
-    expect(container.querySelector("#rating")).toBeNull();
+  it("offers exactly eight human-style levels and selects one at a time", async () => {
+    const levels = container.querySelector('[aria-label="Human-style levels"]')!;
+    expect(levels.querySelectorAll("button")).toHaveLength(8);
+    expect(levels.querySelectorAll('[aria-pressed="true"]')).toHaveLength(1);
+    expect(button("Expert").getAttribute("aria-pressed")).toBe("true");
+    await click("Grandmaster");
+    expect(button("Grandmaster").getAttribute("aria-pressed")).toBe("true");
+    expect(button("Expert").getAttribute("aria-pressed")).toBe("false");
+    expect(container.textContent).not.toContain("Maximum strength");
+    expect(container.textContent).toContain("not certified Elo");
+    expect(container.textContent).toContain("Do not use engine assistance during live games");
+    await click("Let’s find your next move");
+    expect(analyze).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ multipv: 5 }),
+    );
+    expect(selectMove).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      false,
+      2800,
+      "balanced",
+    );
+  });
+  it("uses human model predictions after ten plies and keeps the position history", async () => {
+    const moves = ["e2e4", "g1f3", "f1c4", "d2d3", "e1g1", "b1c3"];
+    analyze.mockImplementation(async (_fen: string, options: { position: { moves: string[] } }) => {
+      const uci = moves[options.position.moves.length / 2]!;
+      return {
+        bestMove: uci,
+        candidates: [{ uci, pv: [uci], scoreCp: 0, mate: null, depth: 10, multipv: 1 }],
+      };
+    });
+    await click("Let’s find your next move");
+    for (const move of [
+      "Opponent e5",
+      "Opponent Nc6",
+      "Opponent Nf6",
+      "Opponent Be7",
+      "Opponent O-O",
+    ])
+      await click(move);
+    expect(predict).toHaveBeenCalledTimes(1);
+    expect(selectMove).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.anything(),
+      false,
+      2000,
+      "balanced",
+      [{ uci: "b1c3", p: 1 }],
+    );
+    expect(container.textContent).toContain("Human-move model active");
+    expect(container.querySelector("tbody")?.textContent).toContain("Nc3");
+  });
+
+  it("falls back to the engine heuristic when the human model fails", async () => {
+    predict.mockRejectedValue(new Error("offline"));
+    const moves = ["e2e4", "g1f3", "f1c4", "d2d3", "e1g1", "b1c3"];
+    analyze.mockImplementation(async (_fen: string, options: { position: { moves: string[] } }) => {
+      const uci = moves[options.position.moves.length / 2]!;
+      return {
+        bestMove: uci,
+        candidates: [{ uci, pv: [uci], scoreCp: 0, mate: null, depth: 10, multipv: 1 }],
+      };
+    });
+    await click("Let’s find your next move");
+    for (const move of [
+      "Opponent e5",
+      "Opponent Nc6",
+      "Opponent Nf6",
+      "Opponent Be7",
+      "Opponent O-O",
+    ])
+      await click(move);
+    expect(container.textContent).toContain("Human-move model unavailable");
+    expect(container.querySelector("tbody")?.textContent).toContain("Nc3");
+    expect(destroyMaia).toHaveBeenCalled();
+  });
+  it("discards a late human-model result after a reset", async () => {
+    let finish!: (moves: { uci: string; p: number }[]) => void;
+    predict.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const moves = ["e2e4", "g1f3", "f1c4", "d2d3", "e1g1", "b1c3"];
+    analyze.mockImplementation(async (_fen: string, options: { position: { moves: string[] } }) => {
+      const uci = moves[options.position.moves.length / 2]!;
+      return {
+        bestMove: uci,
+        candidates: [{ uci, pv: [uci], scoreCp: 0, mate: null, depth: 10, multipv: 1 }],
+      };
+    });
+    await click("Let’s find your next move");
+    for (const move of [
+      "Opponent e5",
+      "Opponent Nc6",
+      "Opponent Nf6",
+      "Opponent Be7",
+      "Opponent O-O",
+    ])
+      await click(move);
+    expect(container.textContent).toContain("Loading the human-move model");
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    await click("New session");
+    await act(async () => {
+      finish([{ uci: "b1c3", p: 1 }]);
+    });
+    expect(container.querySelector('[data-testid="board"]')).toBeNull();
+    expect(container.textContent).not.toContain("Human-move model active");
+    confirm.mockRestore();
   });
 });

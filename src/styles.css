@@ -456,7 +456,8 @@ input:focus-visible {
 .choice > svg {
   flex-shrink: 0;
 }
-.side-choice > svg {
+.side-choice > svg,
+.level-choice > svg {
   margin-left: auto;
 }
 .white-king,
@@ -1121,4 +1122,11 @@ input:focus-visible {
   .focus-move-list td {
     padding: 10px 16px;
   }
+}
+
+.focus-model-status {
+  color: var(--muted-foreground);
+  font-size: 11px;
+  line-height: 1.5;
+  padding: 8px 12px;
 }
