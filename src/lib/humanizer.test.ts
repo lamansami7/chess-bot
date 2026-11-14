@@ -147,3 +147,24 @@ describe("humanThinkTimeMs", () => {
     expect(complex).toBeGreaterThan(simple);
   });
 });
+
+describe("maximum strength and mate priority", () => {
+  it("always takes the top engine line in maximum mode, regardless of randomness or style", () => {
+    const candidates = [cand("e2e4", 30, 1), cand("d2d4", 29, 2)];
+    expect(pickHumanMove(START, candidates, 3200, "tricky", () => 0.999)?.uci).toBe("e2e4");
+  });
+  it("prefers the shortest known winning mate at every level", () => {
+    const candidates = [
+      { ...cand("d2d4", 0, 1), scoreCp: null, mate: 5 },
+      { ...cand("e2e4", 0, 2), scoreCp: null, mate: 2 },
+      cand("g1f3", 900, 3),
+    ];
+    for (const rating of [800, 1600, 2800, 3200]) {
+      expect(pickHumanMove(START, candidates, rating, "solid", () => 0.999)?.uci).toBe("e2e4");
+    }
+  });
+  it("does not mistake a losing mate for a winning one", () => {
+    const candidates = [cand("e2e4", 30, 1), { ...cand("d2d4", 0, 2), scoreCp: null, mate: -2 }];
+    expect(pickHumanMove(START, candidates, 3200, "aggressive")?.uci).toBe("e2e4");
+  });
+});

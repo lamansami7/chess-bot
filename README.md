@@ -4,11 +4,41 @@ make a chess.com bot  a chess engeine a very good one where like if i like i go 
 
 ## How it works
 
-1. Tell the app who starts (you as White, or your opponent as White).
-2. On your turn it suggests a move — play it on chess.com, then drag your opponent's reply here.
-3. Pick **Play like** (800–2800) and a **style** (Balanced / Aggressive / Solid / Tricky) to make the move feel human, and a **speed** (Blitz / Rapid / Deep) to control think time.
+1. Before the session, choose White or Black, and engine mode. Speed has one fixed setting: **As fast as possible**.
+2. **Maximum strength** (default) uses full-strength Stockfish 19, one principal variation, no randomized move selection, and no opening-book shortcuts. It prioritizes the shortest winning mate found by the search.
+3. Optional **Human-like** mode offers approximate 800–2800 playing styles and Balanced / Aggressive / Solid / Tricky preferences. These are not certified Elo ratings.
+4. Searches have a **250 ms thinking budget**, without added pacing delays. Initial engine loading, browser scheduling, and device speed can add latency. A shorter search may miss tactics that a longer search would find.
+5. The engine **automatically plays your side on this board** as soon as its search finishes. Enter the opponent’s reply by dragging their piece, and the engine responds automatically. The in-game page shows only the board and a scrolling move list, with separate You/Opponent columns labeled White/Black and the newest move highlighted. Two quiet icon controls undo an exchange or return to setup. Settings remain on the pre-game screen.
+6. Analysis cards, evaluations, engine details, position tools, branding, and setup controls are not displayed during the game. Loading/turn changes remain available to screen readers; errors appear only if something fails.
 
-The engine is Stockfish 19 (full strength, MultiPV top-5) with a humanizer layer on top: it picks among near-best moves weighted by rating and style, explains the move in plain words, and paces its "thinking" like a person. Book moves in the opening are instant.
+The engine runs locally in a browser web worker. Maximum mode gives its search budget to one best line; Human-like mode searches five candidate lines and applies rating/style selection. All modes prioritize the shortest positive mate reported among their candidates. This is an improved Stockfish integration, not a newly trained model, and cannot guarantee a forced or globally shortest checkmate in every position.
+
+### Engine reliability
+
+- Full initial-position + UCI move history is supplied on every search, so Stockfish can account for repetitions rather than seeing only a FEN snapshot.
+- Maximum mode uses the final UCI `bestmove`, even when the last intermediate `info` line differs. Legal final moves still work if no candidate information arrives.
+- All returned moves are checked against legal moves before automatic play, including promotion suffixes. Finished games are never advanced.
+- The shipped lightweight Stockfish network and 250 ms thinking budget are unchanged. These integration fixes do not retrain its neural network or establish an Elo improvement.
+
+Run a small tactical regression check against the actual shipped WASM (Node.js required):
+
+```sh
+node scripts/benchmark-engine.mjs
+```
+
+It checks White/Black mate in one, back-rank mate, winning a hanging queen, and promotion mate. This is a five-position smoke test, not a comprehensive strength benchmark or training run; wall-clock results depend on hardware.
+
+Use for practice and analysis; follow the fair-play rules of any chess service.
+
+### Checks
+
+```sh
+npm test
+npx tsc --noEmit
+npm run build
+```
+
+Tests cover setup-to-game flow, automatic responses, undoing an exchange, cancellation on session reset, Black's first turn, human-mode settings, mate prioritization, maximum-strength selection, and cancellation of worker searches.
 
 This project was built with [Lovable](https://lovable.dev).
 

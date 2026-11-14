@@ -228,6 +228,23 @@ export function pickHumanMove(
 ): HumanPick | null {
   if (!candidates.length) return null;
   const sorted = [...candidates].sort((a, b) => a.multipv - b.multipv);
+  // Never trade a known forced mate for variety, and finish in the fewest
+  // moves found by the search. Maximum mode never injects human mistakes.
+  const mate = sorted
+    .filter((c) => c.mate !== null && c.mate > 0)
+    .sort((a, b) => a.mate! - b.mate!)[0];
+  if (mate || rating > 2800) {
+    const chosen = mate ?? sorted[0]!;
+    return {
+      uci: chosen.uci,
+      san: inspectMove(fen, chosen.uci)?.san ?? chosen.uci,
+      reason: mate
+        ? `The shortest forced checkmate found: mate in ${mate.mate}.`
+        : explainMove(fen, chosen.uci),
+      quality: "Best",
+      lossCp: 0,
+    };
+  }
   const bestScore = scoreOf(sorted[0]!);
   const { temperature, window } = ratingParams(rating);
 
