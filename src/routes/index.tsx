@@ -16,7 +16,7 @@ import {
   Zap,
 } from "lucide-react";
 import { selectEngineMove } from "@/lib/move-policy";
-import { RATING_PRESETS } from "@/lib/humanizer";
+import { RATING_PRESETS, ratingParams } from "@/lib/humanizer";
 
 const pieceImgs = import.meta.glob("@/assets/pieces/*.png", {
   eager: true,
@@ -127,8 +127,11 @@ function Index() {
       const search = eng
         .analyze(fen, {
           movetime: FAST_MOVE_MS,
-          depth: 64,
-          multipv: 5,
+          // Weaker levels get a wider, shallower search: their looseness comes
+          // from looking less far ahead and considering human-ish alternatives,
+          // not just Stockfish's top five ideas.
+          multipv: ratingParams(rating).multipv,
+          depth: ratingParams(rating).depth,
           position: {
             initialFen: played[0]?.before ?? fen,
             moves: played.map((move) => move.lan),
@@ -341,7 +344,7 @@ function Index() {
               </p>
             </fieldset>
             <p className="field-note">
-              Moves are played automatically on this board after about 0.75 seconds of analysis.
+              Moves are played automatically on this board within about 0.75 seconds of analysis.
               After five moves per side, Maia-2 adds a human-game-trained preference. The first use
               downloads a 43 MB model from dxg7.github.io, plus a browser runtime; it runs on your
               device. If unavailable, the built-in heuristic is used instead. Maia's rating input
