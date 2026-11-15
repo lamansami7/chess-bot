@@ -72,6 +72,8 @@ export type LevelParams = {
   multipv: number;
   /** Search depth cap in plies; weaker players look less far ahead. */
   depth: number;
+  /** Chance per move of an outright error instead of a slightly worse move. */
+  slipChance: number;
 };
 
 /** Recent moves, oldest first, used for the history-dependent human tells. */
@@ -90,13 +92,17 @@ export type MoveRecord = {
 // end — with a softer loss window and sampling temperature — is what makes weak
 // levels produce the loose but plausible moves people actually play. Tuned by
 // hand, not measured against human games.
+//
+// A weak player is also not merely "the same engine with more noise": every
+// dozen moves or so they make a genuine error. `slipChance` models that, and it
+// is concentrated at the bottom of the ladder — Grandmaster never slips.
 const ANCHORS = [
-  { rating: 800, temperature: 120, window: 280, multipv: 10, depth: 4 },
-  { rating: 1200, temperature: 80, window: 190, multipv: 10, depth: 5 },
-  { rating: 1600, temperature: 55, window: 130, multipv: 8, depth: 7 },
-  { rating: 2000, temperature: 38, window: 95, multipv: 8, depth: 10 },
-  { rating: 2400, temperature: 20, window: 50, multipv: 5, depth: 14 },
-  { rating: 2800, temperature: 9, window: 25, multipv: 5, depth: 64 },
+  { rating: 800, temperature: 120, window: 280, multipv: 10, depth: 4, slipChance: 0.07 },
+  { rating: 1200, temperature: 80, window: 190, multipv: 10, depth: 5, slipChance: 0.05 },
+  { rating: 1600, temperature: 55, window: 130, multipv: 8, depth: 7, slipChance: 0.03 },
+  { rating: 2000, temperature: 38, window: 95, multipv: 8, depth: 10, slipChance: 0.01 },
+  { rating: 2400, temperature: 20, window: 50, multipv: 5, depth: 14, slipChance: 0.003 },
+  { rating: 2800, temperature: 9, window: 25, multipv: 5, depth: 64, slipChance: 0 },
 ] as const;
 
 export function ratingParams(rating: number): LevelParams {
@@ -111,6 +117,7 @@ export function ratingParams(rating: number): LevelParams {
         window: lo.window + (hi.window - lo.window) * f,
         multipv: Math.round(lo.multipv + (hi.multipv - lo.multipv) * f),
         depth: Math.round(lo.depth + (hi.depth - lo.depth) * f),
+        slipChance: lo.slipChance + (hi.slipChance - lo.slipChance) * f,
       };
     }
   }
@@ -120,6 +127,7 @@ export function ratingParams(rating: number): LevelParams {
     window: last.window,
     multipv: last.multipv,
     depth: last.depth,
+    slipChance: last.slipChance,
   };
 }
 
@@ -147,6 +155,8 @@ type MoveInfo = {
   isUndefendedUnderAttack: boolean;
   isProphylacticKingMove: boolean;
   isOpeningRetreat: boolean;
+  isBackRankRetreat: boolean;
+  isEarlyRookLift: boolean;
   promotion: string | undefined;
 };
 
@@ -182,6 +192,19 @@ function inspectMove(fen: string, uci: string): MoveInfo | null {
       !captured &&
       !m.san.includes("+") &&
       !homeSquares.includes(m.from);
+    const backRank = m.color === "w" ? "1" : "8";
+    // A knight or bishop drifting back to its own first rank after the opening
+    // has started is the "take that back" move weak players avoid.
+    const isBackRankRetreat =
+      (m.piece === "n" || m.piece === "b") && m.to[1] === backRank && !captured && moveNumber > 8;
+    // Rook lifts to the fourth, fifth or sixth rank are a strong player's idea;
+    // below Expert level they read as a piece wandering with no plan.
+    const isEarlyRookLift =
+      m.piece === "r" &&
+      !isCastle &&
+      !captured &&
+      moveNumber <= 14 &&
+      ["4", "5", "6"].includes(m.to[1] ?? "");
     return {
       san: m.san,
       from: m.from,
@@ -202,6 +225,8 @@ function inspectMove(fen: string, uci: string): MoveInfo | null {
         m.piece !== "k" && g.isAttacked(m.to, opponent) && !g.isAttacked(m.to, m.color),
       isProphylacticKingMove,
       isOpeningRetreat,
+      isBackRankRetreat,
+      isEarlyRookLift,
     };
   } catch {
     return null;
@@ -230,6 +255,8 @@ function styleMultiplier(info: MoveInfo, style: HumanStyle): number {
   if (isPromotion) w *= 1.3;
   if (moveNumber <= 15 && isProphylacticKingMove) w *= 0.5;
   if (moveNumber <= 12 && info.isOpeningRetreat) w *= 0.8;
+  if (info.isBackRankRetreat) w *= 0.45;
+  if (info.isEarlyRookLift) w *= 0.45;
 
   switch (style) {
     case "aggressive":
@@ -404,6 +431,54 @@ export function pickHumanMove(
       return { candidate: c, loss, weight, info };
     })
     .filter((p) => p.loss <= window || p.candidate.multipv === 1);
+
+  // A real weak player blunders now and then: not a slightly inferior move but
+  // an outright error. With a level-scaled chance, take a move just past the
+  // normal window instead of the softened pool. Forced mates returned above, so
+  // a win in hand is never thrown away.
+  //
+  // Two details make the error look human rather than generated: the chance
+  // rises in busy positions (people blunder when there is a lot to calculate and
+  // very little in a near-empty board), and the error itself is usually greedy —
+  // a grabbed pawn or a check — not a quiet retreat into nothing.
+  let legalCount = 30;
+  try {
+    legalCount = new Chess(fen).moves().length;
+  } catch {
+    // keep the neutral default
+  }
+  const complexity = Math.min(1.5, Math.max(0.6, legalCount / 30));
+  const slipChance = ratingParams(rating).slipChance * complexity;
+  if (slipChance > 0 && rng() < slipChance) {
+    const cap = Math.min(window * 2, 320);
+    const slips = sorted
+      .map((c) => {
+        const info = inspectMove(fen, c.uci);
+        const greed = 1 + (info?.captured ? 1.5 : 0) + (info?.isCheck ? 1 : 0);
+        return { candidate: c, info, loss: Math.max(0, bestScore - scoreOf(c)), greed };
+      })
+      .filter((s) => s.loss > window * 0.5 && s.loss <= cap);
+    if (slips.length) {
+      const greedTotal = slips.reduce((sum, s) => sum + s.greed, 0);
+      let roll = rng() * greedTotal;
+      let slip = slips[0]!;
+      for (const s of slips) {
+        roll -= s.greed;
+        if (roll <= 0) {
+          slip = s;
+          break;
+        }
+      }
+      const lossCp = Math.round(slip.loss);
+      return {
+        uci: slip.candidate.uci,
+        san: slip.info?.san ?? slip.candidate.uci,
+        reason: explainMove(fen, slip.candidate.uci),
+        quality: qualityOf(lossCp),
+        lossCp,
+      };
+    }
+  }
 
   const total = pool.reduce((s, p) => s + p.weight, 0);
   let r = rng() * total;
