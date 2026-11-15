@@ -436,18 +436,43 @@ export function pickHumanMove(
   // an outright error. With a level-scaled chance, take a move just past the
   // normal window instead of the softened pool. Forced mates returned above, so
   // a win in hand is never thrown away.
-  const slipChance = ratingParams(rating).slipChance;
+  //
+  // Two details make the error look human rather than generated: the chance
+  // rises in busy positions (people blunder when there is a lot to calculate and
+  // very little in a near-empty board), and the error itself is usually greedy —
+  // a grabbed pawn or a check — not a quiet retreat into nothing.
+  let legalCount = 30;
+  try {
+    legalCount = new Chess(fen).moves().length;
+  } catch {
+    // keep the neutral default
+  }
+  const complexity = Math.min(1.5, Math.max(0.6, legalCount / 30));
+  const slipChance = ratingParams(rating).slipChance * complexity;
   if (slipChance > 0 && rng() < slipChance) {
     const cap = Math.min(window * 2, 320);
     const slips = sorted
-      .map((c) => ({ candidate: c, loss: Math.max(0, bestScore - scoreOf(c)) }))
+      .map((c) => {
+        const info = inspectMove(fen, c.uci);
+        const greed = 1 + (info?.captured ? 1.5 : 0) + (info?.isCheck ? 1 : 0);
+        return { candidate: c, info, loss: Math.max(0, bestScore - scoreOf(c)), greed };
+      })
       .filter((s) => s.loss > window * 0.5 && s.loss <= cap);
     if (slips.length) {
-      const slip = slips[Math.floor(rng() * slips.length)]!;
+      const greedTotal = slips.reduce((sum, s) => sum + s.greed, 0);
+      let roll = rng() * greedTotal;
+      let slip = slips[0]!;
+      for (const s of slips) {
+        roll -= s.greed;
+        if (roll <= 0) {
+          slip = s;
+          break;
+        }
+      }
       const lossCp = Math.round(slip.loss);
       return {
         uci: slip.candidate.uci,
-        san: inspectMove(fen, slip.candidate.uci)?.san ?? slip.candidate.uci,
+        san: slip.info?.san ?? slip.candidate.uci,
         reason: explainMove(fen, slip.candidate.uci),
         quality: qualityOf(lossCp),
         lossCp,
