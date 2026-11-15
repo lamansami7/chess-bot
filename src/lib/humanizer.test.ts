@@ -50,7 +50,7 @@ describe("pickHumanMove", () => {
     expect(pick!.quality).toBe("Best");
   });
 
-  it("never picks a move outside the rating window (even at 800)", () => {
+  it("never picks a move past the blunder cap (even at 800)", () => {
     const terrible = [cand("e2e4", 40, 1), cand("a2a3", -500, 2), cand("h2h3", -900, 3)];
     for (let i = 0; i < 50; i++) {
       const pick = pickHumanMove(START, terrible, 800, "balanced", () => i / 50);
@@ -312,6 +312,35 @@ describe("natural human move choices", () => {
   });
 });
 
+describe("level-scaled blunders", () => {
+  // A 300cp error is real at Beginner and absurd at Grandmaster. The cap stops
+  // the slip branch from ever reaching a genuinely lost position.
+  const candidates = [cand("e2e4", 40, 1), cand("a2a3", -260, 2), cand("h2h3", -900, 3)];
+
+  it("sometimes takes a clearly worse move at Beginner level", () => {
+    let slipped = 0;
+    for (let i = 0; i < 100; i++) {
+      const pick = pickHumanMove(START, candidates, 800, "balanced", () => 0)!;
+      expect(pick.uci).not.toBe("h2h3");
+      if (pick.uci === "a2a3") slipped++;
+    }
+    expect(slipped).toBeGreaterThan(0);
+  });
+
+  it("never slips at Grandmaster level", () => {
+    for (let i = 0; i < 200; i++) {
+      expect(pickHumanMove(START, candidates, 2800, "balanced", () => 0)!.uci).toBe("e2e4");
+    }
+  });
+
+  it("still refuses to throw away a forced mate when a slip is rolled", () => {
+    const mate = { ...cand("g1f3", 0, 1), scoreCp: null, mate: 1 };
+    expect(pickHumanMove(START, [mate, cand("a2a3", -260, 2)], 800, "balanced", () => 0)!.uci).toBe(
+      "g1f3",
+    );
+  });
+});
+
 describe("move-history human tells", () => {
   const share = (
     fen: string,
@@ -352,5 +381,12 @@ describe("move-history human tells", () => {
   it("avoids sending a developed piece back to its starting square", () => {
     const fen = "4k3/8/8/8/8/2N5/8/6K1 w - - 0 12";
     expect(share(fen, [cand("c3b1", 0, 1), cand("c3d5", 0, 2)], "c3b1", [])).toBeLessThan(50);
+  });
+
+  it("avoids an early rook lift and a bishop drifting to its back rank", () => {
+    const rookish = "4k3/8/8/8/8/8/8/R3K3 w Q - 0 14";
+    expect(share(rookish, [cand("a1a4", 0, 1), cand("a1b1", 0, 2)], "a1a4", [])).toBeLessThan(50);
+    const bishop = "4k3/8/8/8/8/4B3/8/6K1 w - - 0 14";
+    expect(share(bishop, [cand("e3c1", 0, 1), cand("e3c5", 0, 2)], "e3c1", [])).toBeLessThan(50);
   });
 });
