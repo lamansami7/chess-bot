@@ -115,9 +115,10 @@ describe("session setup and focused game", () => {
     expect(analyze).toHaveBeenCalledWith(expect.any(String), {
       movetime: 750,
       depth: 10,
-      multipv: 5,
+      multipv: 8,
       position: { initialFen: expect.any(String), moves: [] },
     });
+
     expect(container.querySelector('[data-testid="board"]')).not.toBeNull();
     expect(container.textContent).not.toContain("How long should it think?");
     expect(container.textContent).toContain("Move history");
