@@ -1,6 +1,7 @@
 // Heuristic human-style selection from Stockfish candidates. These weights are
 // not trained on human games and do not predict a player's actual moves.
-// Search scores and a level-dependent loss window remain the primary guardrails.
+// Search scores, a level-dependent loss window and a level-scaled candidate list
+// remain the primary guardrails.
 
 import { Chess } from "chess.js";
 import type { Candidate } from "./engine";
@@ -56,28 +57,62 @@ const PIECE_NAME: Record<string, string> = {
   k: "king",
 };
 
-// Anchors for interpolation: [rating, temperature, loss window (cp)]
-const ANCHORS: Array<[number, number, number]> = [
-  [800, 150, 300],
-  [1200, 90, 200],
-  [1600, 55, 130],
-  [2000, 32, 80],
-  [2400, 18, 45],
-  [2800, 9, 25],
-];
+// Squares a piece starts on, used to spot opening retreats.
+const PIECE_HOME: Record<"w" | "b", Partial<Record<string, string[]>>> = {
+  w: { n: ["b1", "g1"], b: ["c1", "f1"], r: ["a1", "h1"], q: ["d1"] },
+  b: { n: ["b8", "g8"], b: ["c8", "f8"], r: ["a8", "h8"], q: ["d8"] },
+};
 
-export function ratingParams(rating: number): { temperature: number; window: number } {
+export type LevelParams = {
+  /** Softmax temperature in centipawns: higher = flatter, more varied choice. */
+  temperature: number;
+  /** How many centipawns worse than the best move a candidate may be. */
+  window: number;
+  /** Engine lines to request; a wider list exposes human-ish alternatives. */
+  multipv: number;
+  /** Search depth cap in plies; weaker players look less far ahead. */
+  depth: number;
+};
+
+// Anchors for interpolation: rating → search width, depth and choice spread.
+//
+// A weak human is not a strong engine picking a worse move from its top five:
+// they never consider several of those moves at all, and they do not calculate
+// far enough to see the reply. Requesting a wider, shallower search at the low
+// end — with a softer loss window and sampling temperature — is what makes weak
+// levels produce the loose but plausible moves people actually play. Tuned by
+// hand, not measured against human games.
+const ANCHORS = [
+  { rating: 800, temperature: 170, window: 320, multipv: 20, depth: 3 },
+  { rating: 1200, temperature: 100, window: 210, multipv: 14, depth: 5 },
+  { rating: 1600, temperature: 60, window: 140, multipv: 9, depth: 7 },
+  { rating: 2000, temperature: 38, window: 95, multipv: 5, depth: 10 },
+  { rating: 2400, temperature: 20, window: 50, multipv: 5, depth: 14 },
+  { rating: 2800, temperature: 9, window: 25, multipv: 5, depth: 64 },
+] as const;
+
+export function ratingParams(rating: number): LevelParams {
   const r = Math.min(2800, Math.max(800, rating));
   for (let i = 0; i < ANCHORS.length - 1; i++) {
-    const [r0, t0, w0] = ANCHORS[i]!;
-    const [r1, t1, w1] = ANCHORS[i + 1]!;
-    if (r >= r0 && r <= r1) {
-      const f = (r - r0) / (r1 - r0);
-      return { temperature: t0 + (t1 - t0) * f, window: w0 + (w1 - w0) * f };
+    const lo = ANCHORS[i]!;
+    const hi = ANCHORS[i + 1]!;
+    if (r >= lo.rating && r <= hi.rating) {
+      const f = (r - lo.rating) / (hi.rating - lo.rating);
+      return {
+        temperature: lo.temperature + (hi.temperature - lo.temperature) * f,
+        window: lo.window + (hi.window - lo.window) * f,
+        multipv: Math.round(lo.multipv + (hi.multipv - lo.multipv) * f),
+        depth: Math.round(lo.depth + (hi.depth - lo.depth) * f),
+      };
     }
   }
   const last = ANCHORS[ANCHORS.length - 1]!;
-  return { temperature: last[1], window: last[2] };
+  return {
+    temperature: last.temperature,
+    window: last.window,
+    multipv: last.multipv,
+    depth: last.depth,
+  };
 }
 
 /** Comparable score for a candidate (side-to-move perspective, cp units). */
@@ -100,12 +135,15 @@ type MoveInfo = {
   isCentralPawn: boolean;
   isEarlyQueenMove: boolean;
   isUndefendedUnderAttack: boolean;
+  isProphylacticKingMove: boolean;
+  isOpeningRetreat: boolean;
   promotion: string | undefined;
 };
 
 function inspectMove(fen: string, uci: string): MoveInfo | null {
   try {
     const g = new Chess(fen);
+    const wasInCheck = g.inCheck();
     const m = g.move({
       from: uci.slice(0, 2),
       to: uci.slice(2, 4),
@@ -122,13 +160,25 @@ function inspectMove(fen: string, uci: string): MoveInfo | null {
       (m.piece === "n" && ["b", "g"].some((file) => m.from === `${file}${homeRank}`)) ||
       (m.piece === "b" && ["c", "f"].some((file) => m.from === `${file}${homeRank}`));
     const opponent = m.color === "w" ? "b" : "w";
+    const isCastle = m.flags.includes("k") || m.flags.includes("q");
+    const homeSquares = PIECE_HOME[m.color][m.piece] ?? [];
+    // Humans rarely spend a tempo on a king move once they have castled (or
+    // cannot castle) unless it wins something; engines do it constantly.
+    const isProphylacticKingMove = m.piece === "k" && !isCastle && !captured && !wasInCheck;
+    // Retreating a piece that already left its home square, without a capture
+    // or check, is a quiet move weaker humans rarely choose in the opening.
+    const isOpeningRetreat =
+      ["n", "b", "r", "q"].includes(m.piece) &&
+      !captured &&
+      !m.san.includes("+") &&
+      !homeSquares.includes(m.from);
     return {
       san: m.san,
       piece: m.piece,
       captured,
       isCheck: m.san.includes("+"),
       isMate: m.san.includes("#"),
-      isCastle: m.flags.includes("k") || m.flags.includes("q"),
+      isCastle,
       isPromotion: m.flags.includes("p"),
       promotion: m.promotion,
       moveNumber: Number.isFinite(moveNumber) ? moveNumber : 1,
@@ -138,6 +188,8 @@ function inspectMove(fen: string, uci: string): MoveInfo | null {
       isEarlyQueenMove: m.piece === "q" && moveNumber <= 8,
       isUndefendedUnderAttack:
         m.piece !== "k" && g.isAttacked(m.to, opponent) && !g.isAttacked(m.to, m.color),
+      isProphylacticKingMove,
+      isOpeningRetreat,
     };
   } catch {
     return null;
@@ -145,17 +197,27 @@ function inspectMove(fen: string, uci: string): MoveInfo | null {
 }
 
 function styleMultiplier(info: MoveInfo, style: HumanStyle): number {
-  const { piece, captured, isCheck, isCastle, isPromotion, moveNumber, isHigherValueCapture } =
-    info;
+  const {
+    piece,
+    captured,
+    isCheck,
+    isCastle,
+    isPromotion,
+    moveNumber,
+    isHigherValueCapture,
+    isProphylacticKingMove,
+  } = info;
   let w = 1;
   // Modest positional preferences only; engine evaluations and the rating
   // window still dominate. A square being attacked is not proof of a blunder.
-  if (moveNumber <= 12 && info.isDevelopment) w *= 1.35;
+  if (moveNumber <= 12 && info.isDevelopment) w *= 1.5;
   if (moveNumber <= 12 && info.isCentralPawn) w *= 1.2;
-  if (moveNumber <= 12 && isCastle) w *= 1.3;
+  if (moveNumber <= 12 && isCastle) w *= 1.45;
   if (info.isEarlyQueenMove && !isCheck && !captured) w *= 0.8;
   if (info.isUndefendedUnderAttack) w *= 0.7;
   if (isPromotion) w *= 1.3;
+  if (moveNumber <= 15 && isProphylacticKingMove) w *= 0.5;
+  if (moveNumber <= 12 && info.isOpeningRetreat) w *= 0.8;
 
   switch (style) {
     case "aggressive":
