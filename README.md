@@ -56,7 +56,7 @@ Tests cover setup-to-game flow, automatic responses, undoing an exchange, cancel
 
 This project was built with [Lovable](https://lovable.dev).
 
-**Live app**: https://chess-botrrmmt1.lovable.app
+**Live app**: https://chess-botrrt.lovable.app
 
 ## Build with Lovable
 
