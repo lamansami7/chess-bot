@@ -97,11 +97,11 @@ export type MoveRecord = {
 // dozen moves or so they make a genuine error. `slipChance` models that, and it
 // is concentrated at the bottom of the ladder — Grandmaster never slips.
 const ANCHORS = [
-  { rating: 800, temperature: 120, window: 280, multipv: 10, depth: 4, slipChance: 0.07 },
-  { rating: 1200, temperature: 80, window: 190, multipv: 10, depth: 5, slipChance: 0.05 },
-  { rating: 1600, temperature: 55, window: 130, multipv: 8, depth: 7, slipChance: 0.03 },
-  { rating: 2000, temperature: 38, window: 95, multipv: 8, depth: 10, slipChance: 0.01 },
-  { rating: 2400, temperature: 20, window: 50, multipv: 5, depth: 14, slipChance: 0.003 },
+  { rating: 800, temperature: 120, window: 280, multipv: 10, depth: 4, slipChance: 0.06 },
+  { rating: 1200, temperature: 80, window: 190, multipv: 10, depth: 5, slipChance: 0.04 },
+  { rating: 1600, temperature: 55, window: 130, multipv: 8, depth: 7, slipChance: 0.02 },
+  { rating: 2000, temperature: 38, window: 95, multipv: 8, depth: 10, slipChance: 0.008 },
+  { rating: 2400, temperature: 20, window: 50, multipv: 5, depth: 14, slipChance: 0.002 },
   { rating: 2800, temperature: 9, window: 25, multipv: 5, depth: 64, slipChance: 0 },
 ] as const;
 
