@@ -248,3 +248,66 @@ describe("human model weighting", () => {
     ).toBe("g1f3");
   });
 });
+
+describe("level-dependent search width", () => {
+  it("asks the engine for a wider, shallower search at lower levels", () => {
+    const widths = [800, 1200, 1600, 2000, 2400, 2800].map(
+      (rating) => ratingParams(rating).multipv,
+    );
+    for (const [index, width] of widths.entries()) {
+      expect(Number.isInteger(width)).toBe(true);
+      expect(width).toBeGreaterThanOrEqual(3);
+      if (index > 0) expect(width).toBeLessThanOrEqual(widths[index - 1]!);
+    }
+    expect(widths[0]).toBeGreaterThan(widths[widths.length - 1]!);
+    // Weaker levels look less far ahead as well as wider.
+    const depths = [800, 1600, 2000, 2800].map((rating) => ratingParams(rating).depth);
+    for (const [index, depth] of depths.entries()) {
+      expect(Number.isInteger(depth)).toBe(true);
+      if (index > 0) expect(depth).toBeGreaterThan(depths[index - 1]!);
+    }
+    expect(depths[0]).toBeLessThanOrEqual(4);
+    expect(depths[depths.length - 1]).toBeGreaterThanOrEqual(20);
+  });
+
+  it("lets a beginner reach clearly worse moves while a master stays on the best line", () => {
+    const candidates = [
+      cand("e2e4", 60, 1),
+      cand("d2d4", 20, 2),
+      cand("g1f3", -60, 3),
+      cand("b1c3", -140, 4),
+      cand("a2a3", -240, 5),
+    ];
+    let beginnerOffBest = 0;
+    let masterOffBest = 0;
+    for (let i = 0; i < 200; i++) {
+      const roll = () => (i + 0.5) / 200;
+      if (pickHumanMove(START, candidates, 800, "balanced", roll)!.uci !== "e2e4")
+        beginnerOffBest++;
+      if (pickHumanMove(START, candidates, 2800, "balanced", roll)!.uci !== "e2e4") masterOffBest++;
+    }
+    expect(beginnerOffBest).toBeGreaterThan(0);
+    expect(masterOffBest).toBe(0);
+  });
+});
+
+describe("natural human move choices", () => {
+  const share = (fen: string, candidates: Candidate[], move: string) => {
+    let count = 0;
+    for (let i = 0; i < 100; i++) {
+      if (pickHumanMove(fen, candidates, 1600, "balanced", () => (i + 0.5) / 100)?.uci === move)
+        count++;
+    }
+    return count;
+  };
+
+  it("avoids an aimless king shuffle when a simple move is equally good", () => {
+    const fen = "4k3/8/8/8/8/8/P7/6K1 w - - 0 12";
+    expect(share(fen, [cand("g1h1", 0, 1), cand("a2a3", 0, 2)], "g1h1")).toBeLessThan(50);
+  });
+
+  it("avoids retreating a developed piece in the opening", () => {
+    const fen = "4k3/8/8/8/8/4N3/P7/6K1 w - - 0 12";
+    expect(share(fen, [cand("e3d5", 0, 1), cand("a2a3", 0, 2)], "e3d5")).toBeLessThan(50);
+  });
+});

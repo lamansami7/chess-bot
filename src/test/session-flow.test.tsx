@@ -114,7 +114,7 @@ describe("session setup and focused game", () => {
     await click("Let’s find your next move");
     expect(analyze).toHaveBeenCalledWith(expect.any(String), {
       movetime: 750,
-      depth: 64,
+      depth: 10,
       multipv: 5,
       position: { initialFen: expect.any(String), moves: [] },
     });
