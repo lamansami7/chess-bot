@@ -311,3 +311,46 @@ describe("natural human move choices", () => {
     expect(share(fen, [cand("e3d5", 0, 1), cand("a2a3", 0, 2)], "e3d5")).toBeLessThan(50);
   });
 });
+
+describe("move-history human tells", () => {
+  const share = (
+    fen: string,
+    candidates: Candidate[],
+    move: string,
+    history: { from: string; to: string; color: "w" | "b"; captured?: string }[],
+  ) => {
+    let count = 0;
+    for (let i = 0; i < 100; i++) {
+      const pick = pickHumanMove(
+        fen,
+        candidates,
+        1600,
+        "balanced",
+        () => (i + 0.5) / 100,
+        undefined,
+        history,
+      );
+      if (pick?.uci === move) count++;
+    }
+    return count;
+  };
+
+  it("refuses to undo its own last move", () => {
+    const fen = "4k3/8/8/8/8/8/PP6/6K1 w - - 0 12";
+    const history = [{ from: "a3", to: "a2", color: "w" as const }];
+    expect(share(fen, [cand("a2a3", 0, 1), cand("b2b3", 0, 2)], "a2a3", history)).toBeLessThan(50);
+  });
+
+  it("takes back on the square it was just captured on", () => {
+    const fen = "4k3/8/8/3n4/5N2/8/8/6K1 w - - 0 12";
+    const history = [{ from: "f6", to: "d5", color: "b" as const, captured: "p" }];
+    expect(share(fen, [cand("f4d5", 0, 1), cand("f4d3", 0, 2)], "f4d5", history)).toBeGreaterThan(
+      50,
+    );
+  });
+
+  it("avoids sending a developed piece back to its starting square", () => {
+    const fen = "4k3/8/8/8/8/2N5/8/6K1 w - - 0 12";
+    expect(share(fen, [cand("c3b1", 0, 1), cand("c3d5", 0, 2)], "c3b1", [])).toBeLessThan(50);
+  });
+});
