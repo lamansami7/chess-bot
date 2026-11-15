@@ -74,6 +74,14 @@ export type LevelParams = {
   depth: number;
 };
 
+/** Recent moves, oldest first, used for the history-dependent human tells. */
+export type MoveRecord = {
+  from: string;
+  to: string;
+  color: "w" | "b";
+  captured?: string | undefined;
+};
+
 // Anchors for interpolation: rating → search width, depth and choice spread.
 //
 // A weak human is not a strong engine picking a worse move from its top five:
@@ -83,10 +91,10 @@ export type LevelParams = {
 // levels produce the loose but plausible moves people actually play. Tuned by
 // hand, not measured against human games.
 const ANCHORS = [
-  { rating: 800, temperature: 170, window: 320, multipv: 20, depth: 3 },
-  { rating: 1200, temperature: 100, window: 210, multipv: 14, depth: 5 },
-  { rating: 1600, temperature: 60, window: 140, multipv: 9, depth: 7 },
-  { rating: 2000, temperature: 38, window: 95, multipv: 5, depth: 10 },
+  { rating: 800, temperature: 120, window: 280, multipv: 10, depth: 4 },
+  { rating: 1200, temperature: 80, window: 190, multipv: 10, depth: 5 },
+  { rating: 1600, temperature: 55, window: 130, multipv: 8, depth: 7 },
+  { rating: 2000, temperature: 38, window: 95, multipv: 8, depth: 10 },
   { rating: 2400, temperature: 20, window: 50, multipv: 5, depth: 14 },
   { rating: 2800, temperature: 9, window: 25, multipv: 5, depth: 64 },
 ] as const;
@@ -123,6 +131,8 @@ function scoreOf(c: Candidate): number {
 
 type MoveInfo = {
   san: string;
+  from: string;
+  to: string;
   piece: string;
   captured: string | undefined;
   isCheck: boolean;
@@ -174,6 +184,8 @@ function inspectMove(fen: string, uci: string): MoveInfo | null {
       !homeSquares.includes(m.from);
     return {
       san: m.san,
+      from: m.from,
+      to: m.to,
       piece: m.piece,
       captured,
       isCheck: m.san.includes("+"),
@@ -286,6 +298,45 @@ export function qualityOf(lossCp: number): MoveQuality {
 }
 
 /**
+ * Human tells that need the recent move list: people do not undo their own last
+ * move, do not send a developed piece back home without a reason, and almost
+ * always take back on the square they were just hit on.
+ *
+ * These are hand-written rules of thumb, not measured frequencies.
+ */
+function historyMultiplier(
+  from: string,
+  to: string,
+  info: MoveInfo | null,
+  sideToMove: "w" | "b",
+  history: MoveRecord[],
+): number {
+  let w = 1;
+  // Sending a piece back to its starting square during the opening.
+  if (info && info.moveNumber <= 15 && (PIECE_HOME[sideToMove][info.piece] ?? []).includes(to)) {
+    w *= 0.45;
+  }
+  if (!history.length) return w;
+  const mine = history.filter((move) => move.color === sideToMove).slice(-4);
+  // Straight reversal of one of this side's recent moves: the classic shuffle.
+  if (mine.some((move) => move.from === to && move.to === from)) w *= 0.25;
+  // Moving the very same piece again, without winning anything.
+  const lastOwn = mine.at(-1);
+  if (lastOwn && lastOwn.to === from && !info?.captured && !info?.isCheck) w *= 0.6;
+  // Recapture: taking back on the square the opponent just captured on.
+  const opponentLast = history.at(-1);
+  if (
+    opponentLast &&
+    opponentLast.color !== sideToMove &&
+    opponentLast.captured &&
+    opponentLast.to === to
+  ) {
+    w *= 1.8;
+  }
+  return w;
+}
+
+/**
  * Pick a human-like move from engine candidates.
  * `rng` returns [0,1) — inject a seeded function in tests for determinism.
  */
@@ -296,6 +347,7 @@ export function pickHumanMove(
   style: HumanStyle,
   rng: () => number = Math.random,
   humanProbabilities?: HumanProbability[],
+  history: MoveRecord[] = [],
 ): HumanPick | null {
   if (!candidates.length) return null;
   const sorted = [...candidates].sort((a, b) => a.multipv - b.multipv);
@@ -318,6 +370,10 @@ export function pickHumanMove(
   }
   const bestScore = scoreOf(sorted[0]!);
   const { temperature, window } = ratingParams(rating);
+  const sideToMove = fen.split(" ")[1] === "b" ? "b" : "w";
+  // Weaker players stick more closely to the few openings they know, so the
+  // hand-curated opening preference counts for more below Expert level.
+  const openingExponent = rating < 2000 ? 1.6 : 1;
 
   const probabilities = new Map(
     (humanProbabilities ?? [])
@@ -336,8 +392,15 @@ export function pickHumanMove(
       const humanWeight = useModel
         ? Math.pow(Math.max(probabilities.get(c.uci)! / maxProbability, 0.001), 0.8)
         : 1;
+      const historyWeight = info
+        ? historyMultiplier(c.uci.slice(0, 2), c.uci.slice(2, 4), info, sideToMove, history)
+        : 1;
       const weight =
-        Math.exp(-loss / temperature) * styleW * openingPreference(fen, c.uci) * humanWeight;
+        Math.exp(-loss / temperature) *
+        styleW *
+        Math.pow(openingPreference(fen, c.uci), openingExponent) *
+        historyWeight *
+        humanWeight;
       return { candidate: c, loss, weight, info };
     })
     .filter((p) => p.loss <= window || p.candidate.multipv === 1);
