@@ -114,10 +114,11 @@ describe("session setup and focused game", () => {
     await click("Let’s find your next move");
     expect(analyze).toHaveBeenCalledWith(expect.any(String), {
       movetime: 750,
-      depth: 64,
-      multipv: 5,
+      depth: 10,
+      multipv: 8,
       position: { initialFen: expect.any(String), moves: [] },
     });
+
     expect(container.querySelector('[data-testid="board"]')).not.toBeNull();
     expect(container.textContent).not.toContain("How long should it think?");
     expect(container.textContent).toContain("Move history");

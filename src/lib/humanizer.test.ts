@@ -248,3 +248,109 @@ describe("human model weighting", () => {
     ).toBe("g1f3");
   });
 });
+
+describe("level-dependent search width", () => {
+  it("asks the engine for a wider, shallower search at lower levels", () => {
+    const widths = [800, 1200, 1600, 2000, 2400, 2800].map(
+      (rating) => ratingParams(rating).multipv,
+    );
+    for (const [index, width] of widths.entries()) {
+      expect(Number.isInteger(width)).toBe(true);
+      expect(width).toBeGreaterThanOrEqual(3);
+      if (index > 0) expect(width).toBeLessThanOrEqual(widths[index - 1]!);
+    }
+    expect(widths[0]).toBeGreaterThan(widths[widths.length - 1]!);
+    // Weaker levels look less far ahead as well as wider.
+    const depths = [800, 1600, 2000, 2800].map((rating) => ratingParams(rating).depth);
+    for (const [index, depth] of depths.entries()) {
+      expect(Number.isInteger(depth)).toBe(true);
+      if (index > 0) expect(depth).toBeGreaterThan(depths[index - 1]!);
+    }
+    expect(depths[0]).toBeLessThanOrEqual(4);
+    expect(depths[depths.length - 1]).toBeGreaterThanOrEqual(20);
+  });
+
+  it("lets a beginner reach clearly worse moves while a master stays on the best line", () => {
+    const candidates = [
+      cand("e2e4", 60, 1),
+      cand("d2d4", 20, 2),
+      cand("g1f3", -60, 3),
+      cand("b1c3", -140, 4),
+      cand("a2a3", -240, 5),
+    ];
+    let beginnerOffBest = 0;
+    let masterOffBest = 0;
+    for (let i = 0; i < 200; i++) {
+      const roll = () => (i + 0.5) / 200;
+      if (pickHumanMove(START, candidates, 800, "balanced", roll)!.uci !== "e2e4")
+        beginnerOffBest++;
+      if (pickHumanMove(START, candidates, 2800, "balanced", roll)!.uci !== "e2e4") masterOffBest++;
+    }
+    expect(beginnerOffBest).toBeGreaterThan(0);
+    expect(masterOffBest).toBe(0);
+  });
+});
+
+describe("natural human move choices", () => {
+  const share = (fen: string, candidates: Candidate[], move: string) => {
+    let count = 0;
+    for (let i = 0; i < 100; i++) {
+      if (pickHumanMove(fen, candidates, 1600, "balanced", () => (i + 0.5) / 100)?.uci === move)
+        count++;
+    }
+    return count;
+  };
+
+  it("avoids an aimless king shuffle when a simple move is equally good", () => {
+    const fen = "4k3/8/8/8/8/8/P7/6K1 w - - 0 12";
+    expect(share(fen, [cand("g1h1", 0, 1), cand("a2a3", 0, 2)], "g1h1")).toBeLessThan(50);
+  });
+
+  it("avoids retreating a developed piece in the opening", () => {
+    const fen = "4k3/8/8/8/8/4N3/P7/6K1 w - - 0 12";
+    expect(share(fen, [cand("e3d5", 0, 1), cand("a2a3", 0, 2)], "e3d5")).toBeLessThan(50);
+  });
+});
+
+describe("move-history human tells", () => {
+  const share = (
+    fen: string,
+    candidates: Candidate[],
+    move: string,
+    history: { from: string; to: string; color: "w" | "b"; captured?: string }[],
+  ) => {
+    let count = 0;
+    for (let i = 0; i < 100; i++) {
+      const pick = pickHumanMove(
+        fen,
+        candidates,
+        1600,
+        "balanced",
+        () => (i + 0.5) / 100,
+        undefined,
+        history,
+      );
+      if (pick?.uci === move) count++;
+    }
+    return count;
+  };
+
+  it("refuses to undo its own last move", () => {
+    const fen = "4k3/8/8/8/8/8/PP6/6K1 w - - 0 12";
+    const history = [{ from: "a3", to: "a2", color: "w" as const }];
+    expect(share(fen, [cand("a2a3", 0, 1), cand("b2b3", 0, 2)], "a2a3", history)).toBeLessThan(50);
+  });
+
+  it("takes back on the square it was just captured on", () => {
+    const fen = "4k3/8/8/3n4/5N2/8/8/6K1 w - - 0 12";
+    const history = [{ from: "f6", to: "d5", color: "b" as const, captured: "p" }];
+    expect(share(fen, [cand("f4d5", 0, 1), cand("f4d3", 0, 2)], "f4d5", history)).toBeGreaterThan(
+      50,
+    );
+  });
+
+  it("avoids sending a developed piece back to its starting square", () => {
+    const fen = "4k3/8/8/8/8/2N5/8/6K1 w - - 0 12";
+    expect(share(fen, [cand("c3b1", 0, 1), cand("c3d5", 0, 2)], "c3b1", [])).toBeLessThan(50);
+  });
+});
