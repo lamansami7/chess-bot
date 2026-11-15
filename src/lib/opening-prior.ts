@@ -17,6 +17,27 @@ const POSITIONS: { moves: string[]; preferences: Record<string, number> }[] = [
   { moves: ["d4", "d5", "c4"], preferences: { e7e6: 1.4, c7c6: 1.4 } },
 ];
 
+// Development matters more than any single book line, and the flat sampling at
+// the weaker levels keeps reaching for filler moves — an early a3 or h3 that
+// reads as a bug rather than as human weakness. Bringing a minor piece out of
+// its home square is the alternative a person reaches for in the same position,
+// so those moves get a modest lift during the opening. Moves already listed
+// above keep their book value; this only fills the positions the table misses.
+const DEVELOPING_MOVES = new Set([
+  "g1f3",
+  "f1c4",
+  "f1b5",
+  "f1d3",
+  "f1e2",
+  "g8f6",
+  "b8c6",
+  "f8c5",
+  "f8b4",
+  "f8e7",
+]);
+const DEVELOPMENT_LIFT = 1.6;
+const OPENING_FULLMOVE_LIMIT = 10;
+
 // The first four FEN fields capture board, side, castling and en passant.
 // This recognizes equivalent positions without confusing different rights.
 const positionKey = (fen: string) => fen.split(" ").slice(0, 4).join(" ");
@@ -29,5 +50,9 @@ const preferencesByPosition = new Map(
 );
 
 export function openingPreference(fen: string, uci: string): number {
-  return preferencesByPosition.get(positionKey(fen))?.[uci] ?? 1;
+  const preference = preferencesByPosition.get(positionKey(fen))?.[uci];
+  if (preference !== undefined) return preference;
+  const fullmove = Number(fen.split(" ")[5]) || 1;
+  if (fullmove <= OPENING_FULLMOVE_LIMIT && DEVELOPING_MOVES.has(uci)) return DEVELOPMENT_LIFT;
+  return 1;
 }
