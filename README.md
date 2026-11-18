@@ -22,7 +22,7 @@ The app uses a small hand-curated set of those example positions and modest, man
 
 ### Error model
 
-The human-style selection is heuristic, not a trained model of any specific player. Its "errors" are deliberately injected: a level-scaled chance of choosing a move that the engine rates roughly one to three pawns worse than the best one, weighted towards captures and checks and scaled by how many legal moves the position offers. Forced mates are never sacrificed. None of this is calibrated against real games, so the accuracy a given level produces in your own games will vary; self-play measurements placed Beginner around 89–94%, Expert around 92–93% and Grandmaster around 98–99% on a per-move accuracy metric against a depth-12 reference.
+The human-style selection is heuristic, not a trained model of any specific player. Its "errors" are deliberately injected: a level-scaled chance of choosing a move that the engine rates roughly one to three pawns worse than the best one, weighted towards captures and checks and scaled by how many legal moves the position offers. Forced mates are never sacrificed. None of this is calibrated against real games, so the accuracy a given level produces in your own games will vary; self-play measurements placed Beginner around 85%, Expert around 92% and Grandmaster around 99% on a per-move accuracy metric against a depth-12 reference, searching moves outside that reference's top lines rather than scoring them as free. Those figures come from `scripts/accuracy-sweep.mjs` and are not an Elo estimate.
 
 ### Engine reliability
 
