@@ -50,10 +50,10 @@ describe("pickHumanMove", () => {
     expect(pick!.quality).toBe("Best");
   });
 
-  it("never picks a move past the blunder cap (even at 800)", () => {
+  it("stays on the ranked move when no slip is rolled, at every level", () => {
     const terrible = [cand("e2e4", 40, 1), cand("a2a3", -500, 2), cand("h2h3", -900, 3)];
-    for (let i = 0; i < 50; i++) {
-      const pick = pickHumanMove(START, terrible, 800, "balanced", () => i / 50);
+    for (const rating of [800, 1600, 2800]) {
+      const pick = pickHumanMove(START, terrible, rating, "balanced", () => 0.5);
       expect(pick!.uci).toBe("e2e4");
     }
   });
@@ -313,61 +313,45 @@ describe("natural human move choices", () => {
 });
 
 describe("level-scaled blunders", () => {
-  // A 300cp error is real at Beginner and absurd at Grandmaster. The cap stops
-  // the slip branch from ever reaching a genuinely lost position.
-  const candidates = [cand("e2e4", 40, 1), cand("a2a3", -260, 2), cand("h2h3", -900, 3)];
+  // A beginner's error is a move the search never ranked, not the tenth-best
+  // engine line. Forced mates are returned before this branch, so a won game
+  // cannot be thrown away by a slip.
+  const candidates = [cand("e2e4", 40, 1), cand("d2d4", 25, 2), cand("g1f3", 10, 3)];
 
-  it("sometimes takes a clearly worse move at Beginner level", () => {
-    let slipped = 0;
-    for (let i = 0; i < 100; i++) {
-      const pick = pickHumanMove(START, candidates, 800, "balanced", () => 0)!;
-      expect(pick.uci).not.toBe("h2h3");
-      if (pick.uci === "a2a3") slipped++;
-    }
-    expect(slipped).toBeGreaterThan(0);
+  it("plays a legal move the engine did not rank when a slip is rolled", () => {
+    const legal = new Chess(START)
+      .moves({ verbose: true })
+      .map((move) => move.from + move.to + (move.promotion ?? ""));
+    const pick = pickHumanMove(START, candidates, 800, "balanced", () => 0)!;
+    expect(legal).toContain(pick.uci);
+    expect(candidates.some((c) => c.uci === pick.uci)).toBe(false);
+    expect(pick.quality).toBe("Mistake");
+    expect(pick.san.length).toBeGreaterThan(0);
+    expect(pick.reason.length).toBeGreaterThan(0);
   });
 
   it("blunders more in a busy position than in a nearly empty one", () => {
-    // Six legal moves here, about thirty in the middlegame below.
+    // Six legal moves here, about thirty in the middlegame below, so 0.15 sits
+    // between the two level-scaled chances (0.18 * 0.6 and 0.18 * ~1.13).
     const quiet = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 40";
     const busy = "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4";
-    // 0.05 sits between the two level-scaled chances.
-    const roll = () => 0.05;
-    const quietPick = pickHumanMove(
-      quiet,
-      [cand("e2e3", 0, 1), cand("e1d1", -160, 2)],
-      800,
-      "balanced",
-      roll,
-    );
-    expect(quietPick!.uci).toBe("e2e3");
-    const busyPick = pickHumanMove(
-      busy,
-      [cand("d2d4", 0, 1), cand("b1a3", -260, 2)],
-      800,
-      "balanced",
-      roll,
-    );
-    expect(busyPick!.uci).toBe("b1a3");
-  });
-
-  it("blunders greedily: a capture is taken more often than a quiet move of equal loss", () => {
-    const fen = "4k3/8/8/3p4/8/8/8/3QK3 w - - 0 40";
-    const tied = [cand("d1d4", 0, 1), cand("d1d5", -260, 2), cand("d1d2", -260, 3)];
-    // First draw triggers the slip, second chooses among the errors.
-    let n = 0;
-    let grabs = 0;
-    for (let i = 0; i < 100; i++) {
-      const rng = () => (n++ % 2 === 0 ? 0 : (i + 0.5) / 100);
-      if (pickHumanMove(fen, tied, 800, "balanced", rng)!.uci === "d1d5") grabs++;
-    }
-    expect(grabs).toBeGreaterThan(60);
+    const roll = () => 0.15;
+    const quietPick = pickHumanMove(quiet, [cand("e2e3", 0, 1)], 800, "balanced", roll)!;
+    expect(quietPick.uci).toBe("e2e3");
+    const busyPick = pickHumanMove(busy, [cand("d2d4", 0, 1)], 800, "balanced", roll)!;
+    expect(busyPick.uci).not.toBe("d2d4");
+    expect(new Chess(busy).moves().length).toBeGreaterThan(20);
   });
 
   it("never slips at Grandmaster level", () => {
     for (let i = 0; i < 200; i++) {
       expect(pickHumanMove(START, candidates, 2800, "balanced", () => 0)!.uci).toBe("e2e4");
     }
+  });
+
+  it("keeps to the ranked candidates when no slip is rolled", () => {
+    const pick = pickHumanMove(START, candidates, 800, "balanced", () => 0.99)!;
+    expect(candidates.some((c) => c.uci === pick.uci)).toBe(true);
   });
 
   it("still refuses to throw away a forced mate when a slip is rolled", () => {
