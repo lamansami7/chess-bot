@@ -47,6 +47,10 @@ const DEVELOPING_MOVES = new Set([
   "f8e7",
 ]);
 const DEVELOPMENT_LIFT = 1.6;
+// Beginners and club players tuck the king away early; a bot that leaves it in
+// the centre until move 25 is the giveaway, not the 92% accuracy.
+const DEVELOPING_CASTLES = new Set(["e1g1", "e1c1", "e8g8", "e8c8"]);
+const CASTLING_LIFT = 1.25;
 const OPENING_FULLMOVE_LIMIT = 10;
 
 // The first four FEN fields capture board, side, castling and en passant.
@@ -64,6 +68,9 @@ export function openingPreference(fen: string, uci: string): number {
   const preference = preferencesByPosition.get(positionKey(fen))?.[uci];
   if (preference !== undefined) return preference;
   const fullmove = Number(fen.split(" ")[5]) || 1;
+  if (fullmove >= 3 && fullmove <= OPENING_FULLMOVE_LIMIT && DEVELOPING_CASTLES.has(uci)) {
+    return CASTLING_LIFT;
+  }
   if (fullmove <= OPENING_FULLMOVE_LIMIT && DEVELOPING_MOVES.has(uci)) return DEVELOPMENT_LIFT;
   return 1;
 }
