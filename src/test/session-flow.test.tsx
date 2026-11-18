@@ -107,7 +107,7 @@ afterEach(async () => {
 
 describe("session setup and focused game", () => {
   it("collects settings before starting, then shows only the board and both players’ moves", async () => {
-    expect(container.textContent).toContain("Which side are you playing?");
+    expect(container.textContent).toContain("Which side should the bot play?");
     expect(container.textContent).toContain("Choose a human-style level");
     expect(container.querySelector('[data-testid="board"]')).toBeNull();
     expect(analyze).not.toHaveBeenCalled();
@@ -133,8 +133,8 @@ describe("session setup and focused game", () => {
     expect(container.textContent).not.toContain("Recommended move");
     expect([...container.querySelectorAll("thead th")].map((cell) => cell.textContent)).toEqual([
       "Move number#",
-      "YouWhite",
-      "OpponentBlack",
+      "BotWhite",
+      "YouBlack",
     ]);
     expect(
       [...container.querySelectorAll("button")].some((b) => b.textContent?.includes("Play e4")),
@@ -174,12 +174,12 @@ describe("session setup and focused game", () => {
         elapsedMs: 250,
       });
     });
-    expect(container.textContent).toContain("Which side are you playing?");
+    expect(container.textContent).toContain("Which side should the bot play?");
     expect(container.querySelector('[data-testid="board"]')).toBeNull();
     confirm.mockRestore();
   });
-  it("waits for the opponent when the user chooses Black", async () => {
-    await click("My opponent starts");
+  it("waits for the user's move when the bot plays Black", async () => {
+    await click("You move first");
     await click("Let’s find your next move");
     expect(analyze).not.toHaveBeenCalled();
     expect(container.querySelector("#fen")).toBeNull();
@@ -187,8 +187,8 @@ describe("session setup and focused game", () => {
     expect(container.querySelectorAll("tbody tr")).toHaveLength(0);
     expect([...container.querySelectorAll("thead th")].map((cell) => cell.textContent)).toEqual([
       "Move number#",
-      "OpponentWhite",
-      "YouBlack",
+      "YouWhite",
+      "BotBlack",
     ]);
   });
   it("offers exactly eight human-style levels and selects one at a time", async () => {

@@ -44,6 +44,12 @@ node scripts/check-maia-model.mjs /path/to/maia2_blitz.fp16.onnx
 
 This verifies the pinned bytes and output encoding, not actual human-likeness or browser network availability.
 
+To see how often each level's chosen move matches a depth-12 reference search, run
+`bun scripts/accuracy-sweep.mjs` (it imports the shipped selection modules, so it needs Bun; set
+`ACC_LEVELS=800` for a single level). It prints accuracy, how often the engine's top move was played
+and the mean centipawn loss per level. Accuracy against one fixed reference is not an Elo rating and
+does not measure how human a move looks.
+
 ### Checks
 
 ```sh
@@ -56,7 +62,7 @@ Tests cover setup-to-game flow, automatic responses, undoing an exchange, cancel
 
 This project was built with [Lovable](https://lovable.dev).
 
-**Live app**: https://chess-botrrt.lovable.app
+**Live app**: https://chess-bot20212.lovable.app
 
 ## Build with Lovable
 

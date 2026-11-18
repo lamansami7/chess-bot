@@ -174,10 +174,9 @@ function Index() {
         return;
       }
       // Sit on the move for as long as a person would. The engine has already
-      // finished; this only decides when the piece lands. Tests drive the board
-      // synchronously, so the pause is skipped there.
-      const pause =
-        import.meta.env.MODE === "test" ? 0 : humanThinkDelayMs({ fen, played, move, rating });
+      // finished; this only decides when the piece lands.
+      // The pause is presentation only; tests drive the board synchronously.
+      const pause = import.meta.env.MODE === "test" ? 0 : humanThinkDelayMs({ fen, played, move, rating });
       if (pause > 0) await new Promise((resolve) => setTimeout(resolve, pause));
       if (cancelled) return;
       setThinking(false);
@@ -306,7 +305,7 @@ function Index() {
             </div>
             <fieldset>
               <legend>
-                <span className="step-number">01</span> Which side are you playing?
+                <span className="step-number">01</span> Which side should the bot play?
               </legend>
               <div className="choice-grid two">
                 {(["w", "b"] as Side[]).map((side) => (
@@ -319,7 +318,7 @@ function Index() {
                     <span className={side === "w" ? "white-king" : "black-king"}>♚</span>
                     <span>
                       <strong>{side === "w" ? "White" : "Black"}</strong>
-                      <small>{side === "w" ? "Engine plays my moves" : "My opponent starts"}</small>
+                      <small>{side === "w" ? "The bot moves first" : "You move first"}</small>
                     </span>
                     {setupSide === side && <Check size={16} />}
                   </button>
@@ -354,13 +353,12 @@ function Index() {
               </p>
             </fieldset>
             <p className="field-note">
-              Moves are played automatically after a short pause that varies by position — a quick
-              recapture, longer when the position is sharp. After five moves per side, Maia-2 adds a
-              human-game-trained preference. The first use downloads a 43 MB model from
-              dxg7.github.io, plus a browser runtime; it runs on your device. If unavailable, the
-              built-in heuristic is used instead. Maia's rating input groups all levels below 1100
-              together and all levels 2000 and above together; the engine settings still vary by
-              level.
+              Moves are played automatically after a short pause that varies by position — a quick recapture, longer when the position is sharp.
+              After five moves per side, Maia-2 adds a human-game-trained preference. The first use
+              downloads a 43 MB model from dxg7.github.io, plus a browser runtime; it runs on your
+              device. If unavailable, the built-in heuristic is used instead. Maia's rating input
+              groups all levels below 1100 together and all levels 2000 and above together; the
+              engine settings still vary by level.
             </p>
             <button
               className="btn-primary start-button"
@@ -432,11 +430,11 @@ function Index() {
                   <span className="sr-only">Move number</span>#
                 </th>
                 <th scope="col">
-                  {mySide === "w" ? "You" : "Opponent"}
+                  {mySide === "w" ? "Bot" : "You"}
                   <small>White</small>
                 </th>
                 <th scope="col">
-                  {mySide === "b" ? "You" : "Opponent"}
+                  {mySide === "b" ? "Bot" : "You"}
                   <small>Black</small>
                 </th>
               </tr>
@@ -503,7 +501,7 @@ function Index() {
         <p className="sr-only" role="status">
           {status}
           {lastMove
-            ? ` · ${lastMove.color === mySide ? "You" : "Opponent"} played ${lastMove.san}`
+            ? ` · ${lastMove.color === mySide ? "Bot" : "You"} played ${lastMove.san}`
             : ""}
         </p>
         {maiaStatus !== "idle" && (
