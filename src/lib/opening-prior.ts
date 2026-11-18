@@ -12,9 +12,20 @@ const POSITIONS: { moves: string[]; preferences: Record<string, number> }[] = [
   { moves: ["e4", "e5"], preferences: { g1f3: 1.5 } },
   { moves: ["e4", "e5", "Nf3"], preferences: { b8c6: 1.5 } },
   { moves: ["e4", "e5", "Nf3", "Nc6"], preferences: { f1c4: 1.4, f1b5: 1.4, d2d4: 1.4 } },
+  { moves: ["e4", "e5", "Nf3", "Nc6", "Bc4"], preferences: { f8c5: 1.4, g8f6: 1.3 } },
+  { moves: ["e4", "e5", "Nf3", "Nc6", "Bb5"], preferences: { a7a6: 1.4, g8f6: 1.3 } },
+  { moves: ["e4", "c5"], preferences: { g1f3: 1.4, b1c3: 1.3, d2d4: 1.3 } },
+  { moves: ["e4", "c5", "Nf3"], preferences: { d7d6: 1.4, b8c6: 1.35, e7e6: 1.3 } },
+  { moves: ["e4", "e6"], preferences: { d2d4: 1.5, d7d5: 1.4 } },
+  { moves: ["e4", "c6"], preferences: { d2d4: 1.5, d7d5: 1.4 } },
+  { moves: ["e4", "d5"], preferences: { e4d5: 1.4, b1c3: 1.3, d2d4: 1.3 } },
   { moves: ["d4", "d5"], preferences: { c2c4: 1.4 } },
   { moves: ["d4", "Nf6"], preferences: { c2c4: 1.4 } },
   { moves: ["d4", "d5", "c4"], preferences: { e7e6: 1.4, c7c6: 1.4 } },
+  { moves: ["d4", "d5", "c4", "e6"], preferences: { b1c3: 1.4, g8f6: 1.3, a7a6: 1.1 } },
+  { moves: ["d4", "Nf6", "c4", "g6"], preferences: { b1c3: 1.4, f1g2: 1.2, f8g7: 1.3 } },
+  { moves: ["d4", "Nf6", "c4", "e6"], preferences: { b1c3: 1.4, d7d5: 1.3 } },
+  { moves: ["c4"], preferences: { e7e5: 1.3, g8f6: 1.3, c7c5: 1.3 } },
 ];
 
 // Development matters more than any single book line, and the flat sampling at
