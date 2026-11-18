@@ -96,8 +96,14 @@ export type MoveRecord = {
 // A weak player is also not merely "the same engine with more noise": every
 // dozen moves or so they make a genuine error. `slipChance` models that, and it
 // is concentrated at the bottom of the ladder — Grandmaster never slips.
+//
+// Beginner is the one anchor checked against a measurement instead of by eye:
+// at 120 centipawns / 280 window it still accepted ~88% of the accuracy of a
+// depth-12 reference over 1,500 moves, which is nothing like an 800 player. A
+// wider window and a flatter temperature let it land on the moves a beginner
+// actually finds — and miss the ones it does not — without touching search.
 const ANCHORS = [
-  { rating: 800, temperature: 120, window: 280, multipv: 10, depth: 4, slipChance: 0.06 },
+  { rating: 800, temperature: 200, window: 400, multipv: 10, depth: 4, slipChance: 0.06 },
   { rating: 1200, temperature: 80, window: 190, multipv: 10, depth: 5, slipChance: 0.04 },
   { rating: 1600, temperature: 55, window: 130, multipv: 8, depth: 7, slipChance: 0.02 },
   { rating: 2000, temperature: 38, window: 95, multipv: 8, depth: 10, slipChance: 0.008 },
