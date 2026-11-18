@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { selectEngineMove } from "@/lib/move-policy";
 import { RATING_PRESETS, ratingParams } from "@/lib/humanizer";
+import { humanThinkDelayMs } from "@/lib/think-time";
 
 const pieceImgs = import.meta.glob("@/assets/pieces/*.png", {
   eager: true,
@@ -54,7 +55,8 @@ export const Route = createFileRoute("/")({
 });
 
 type Side = "w" | "b";
-// One low-latency search budget; no extra pacing or speed menus.
+// One low-latency search budget. The pause before the move appears is separate
+// and varies per position — see think-time.ts — so search strength is unchanged.
 const FAST_MOVE_MS = 750;
 
 function Index() {
@@ -164,13 +166,21 @@ function Index() {
       const move = probabilities
         ? selectEngineMove(game, result, false, rating, "balanced", probabilities)
         : selectEngineMove(game, result, false, rating, "balanced");
-      setThinking(false);
       if (!move) {
+        setThinking(false);
         setSearchError(
           "No engine line was returned. Try loading the position again or refreshing the page.",
         );
         return;
       }
+      // Sit on the move for as long as a person would. The engine has already
+      // finished; this only decides when the piece lands. Tests drive the board
+      // synchronously, so the pause is skipped there.
+      const pause =
+        import.meta.env.MODE === "test" ? 0 : humanThinkDelayMs({ fen, played, move, rating });
+      if (pause > 0) await new Promise((resolve) => setTimeout(resolve, pause));
+      if (cancelled) return;
+      setThinking(false);
       autoPlay(move);
     };
     void run().catch(() => {
@@ -309,7 +319,7 @@ function Index() {
                     <span className={side === "w" ? "white-king" : "black-king"}>♚</span>
                     <span>
                       <strong>{side === "w" ? "White" : "Black"}</strong>
-                      <small>{side === "w" ? "I make the first move" : "My opponent starts"}</small>
+                      <small>{side === "w" ? "Engine plays my moves" : "My opponent starts"}</small>
                     </span>
                     {setupSide === side && <Check size={16} />}
                   </button>
@@ -344,12 +354,13 @@ function Index() {
               </p>
             </fieldset>
             <p className="field-note">
-              Moves are played automatically on this board within about 0.75 seconds of analysis.
-              After five moves per side, Maia-2 adds a human-game-trained preference. The first use
-              downloads a 43 MB model from dxg7.github.io, plus a browser runtime; it runs on your
-              device. If unavailable, the built-in heuristic is used instead. Maia's rating input
-              groups all levels below 1100 together and all levels 2000 and above together; the
-              engine settings still vary by level.
+              Moves are played automatically after a short pause that varies by position — a quick
+              recapture, longer when the position is sharp. After five moves per side, Maia-2 adds a
+              human-game-trained preference. The first use downloads a 43 MB model from
+              dxg7.github.io, plus a browser runtime; it runs on your device. If unavailable, the
+              built-in heuristic is used instead. Maia's rating input groups all levels below 1100
+              together and all levels 2000 and above together; the engine settings still vary by
+              level.
             </p>
             <button
               className="btn-primary start-button"
