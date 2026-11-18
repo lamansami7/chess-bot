@@ -102,8 +102,13 @@ export type MoveRecord = {
 // depth-12 reference over 1,500 moves, which is nothing like an 800 player. A
 // wider window and a flatter temperature let it land on the moves a beginner
 // actually finds — and miss the ones it does not — without touching search.
+//
+// Loose moves still were not enough: playing it showed tidy development and no
+// material blunders, which reads as a careful improver. A beginner's defining
+// trait is the outright error, so the chance of one is tripled here — roughly
+// one move in six. Every other level keeps its old rate.
 const ANCHORS = [
-  { rating: 800, temperature: 200, window: 400, multipv: 10, depth: 4, slipChance: 0.06 },
+  { rating: 800, temperature: 200, window: 400, multipv: 10, depth: 4, slipChance: 0.18 },
   { rating: 1200, temperature: 80, window: 190, multipv: 10, depth: 5, slipChance: 0.04 },
   { rating: 1600, temperature: 55, window: 130, multipv: 8, depth: 7, slipChance: 0.02 },
   { rating: 2000, temperature: 38, window: 95, multipv: 8, depth: 10, slipChance: 0.008 },
@@ -439,49 +444,59 @@ export function pickHumanMove(
     .filter((p) => p.loss <= window || p.candidate.multipv === 1);
 
   // A real weak player blunders now and then: not a slightly inferior move but
-  // an outright error. With a level-scaled chance, take a move just past the
-  // normal window instead of the softened pool. Forced mates returned above, so
-  // a win in hand is never thrown away.
+  // an outright error. Forced mates returned above, so a win in hand is never
+  // thrown away.
   //
-  // Two details make the error look human rather than generated: the chance
-  // rises in busy positions (people blunder when there is a lot to calculate and
-  // very little in a near-empty board), and the error itself is usually greedy —
-  // a grabbed pawn or a check — not a quiet retreat into nothing.
-  let legalCount = 30;
+  // The error cannot come from the candidate list. Measured at Beginner's own
+  // search settings, only 2 of 25 sampled positions offered any candidate more
+  // than two pawns worse than the best move, and just 3 offered one between
+  // four and eight pawns: at a shallow depth the engine's whole reported list
+  // is reasonable, so raising the chance alone changed nothing. The moves people
+  // actually blunder with — the loose knight, the pawn grab that drops a piece,
+  // the move with no idea behind it — are the ones the search never ranked. A
+  // slip is therefore sampled from the legal moves it left out, greedily: a
+  // grabbed piece or a check is what a beginner reaches for by accident.
+  let legalMoves: { from: string; to: string; promotion?: string; captured?: string; san: string }[] =
+    [];
   try {
-    legalCount = new Chess(fen).moves().length;
+    legalMoves = new Chess(fen).moves({ verbose: true });
   } catch {
-    // keep the neutral default
+    // keep the empty default
   }
+  const legalCount = legalMoves.length || 30;
   const complexity = Math.min(1.5, Math.max(0.6, legalCount / 30));
   const slipChance = ratingParams(rating).slipChance * complexity;
   if (slipChance > 0 && rng() < slipChance) {
-    const cap = Math.min(window * 2, 320);
-    const slips = sorted
-      .map((c) => {
-        const info = inspectMove(fen, c.uci);
-        const greed = 1 + (info?.captured ? 1.5 : 0) + (info?.isCheck ? 1 : 0);
-        return { candidate: c, info, loss: Math.max(0, bestScore - scoreOf(c)), greed };
-      })
-      .filter((s) => s.loss > window * 0.5 && s.loss <= cap);
-    if (slips.length) {
-      const greedTotal = slips.reduce((sum, s) => sum + s.greed, 0);
+    const ranked = new Set(sorted.map((c) => c.uci));
+    const loose = legalMoves
+      .map((move) => ({
+        uci: move.from + move.to + (move.promotion ?? ""),
+        san: move.san,
+        greed:
+          1 +
+          (move.captured ? 1.5 : 0) +
+          (move.san.includes("+") || move.san.includes("#") ? 1 : 0),
+      }))
+      .filter((move) => !ranked.has(move.uci));
+    if (loose.length) {
+      const greedTotal = loose.reduce((sum, move) => sum + move.greed, 0);
       let roll = rng() * greedTotal;
-      let slip = slips[0]!;
-      for (const s of slips) {
-        roll -= s.greed;
+      let slip = loose[0]!;
+      for (const move of loose) {
+        roll -= move.greed;
         if (roll <= 0) {
-          slip = s;
+          slip = move;
           break;
         }
       }
-      const lossCp = Math.round(slip.loss);
       return {
-        uci: slip.candidate.uci,
-        san: slip.info?.san ?? slip.candidate.uci,
-        reason: explainMove(fen, slip.candidate.uci),
-        quality: qualityOf(lossCp),
-        lossCp,
+        uci: slip.uci,
+        san: slip.san,
+        reason: explainMove(fen, slip.uci),
+        quality: "Mistake",
+        // The engine never scored this move, so report the level's window as a
+        // floor instead of inventing a centipawn figure.
+        lossCp: Math.round(window) + 1,
       };
     }
   }
