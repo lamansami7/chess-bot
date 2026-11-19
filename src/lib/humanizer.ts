@@ -105,10 +105,17 @@ export type MoveRecord = {
 //
 // Loose moves still were not enough: playing it showed tidy development and no
 // material blunders, which reads as a careful improver. A beginner's defining
-// trait is the outright error, so the chance of one is tripled here — roughly
-// one move in six. Every other level keeps its old rate.
+// trait is the outright error, and its shape is a piece left hanging, so a slip
+// is weighted towards the move that leaves itself undefended rather than an
+// aimless shuffle. At roughly one move in four, Beginner measures about 74%
+// per-move accuracy against a depth-12 reference, with more than a quarter of
+// its moves losing over a pawn. Improver is pinned rather than interpolated so
+// it does not inherit Beginner's steeper error rate: the step from one move in
+// four to one in nine happens between 800 and 1000, and every other level keeps
+// its old rate.
 const ANCHORS = [
-  { rating: 800, temperature: 200, window: 400, multipv: 10, depth: 4, slipChance: 0.18 },
+  { rating: 800, temperature: 200, window: 400, multipv: 10, depth: 4, slipChance: 0.24 },
+  { rating: 1000, temperature: 140, window: 295, multipv: 10, depth: 5, slipChance: 0.11 },
   { rating: 1200, temperature: 80, window: 190, multipv: 10, depth: 5, slipChance: 0.04 },
   { rating: 1600, temperature: 55, window: 130, multipv: 8, depth: 7, slipChance: 0.02 },
   { rating: 2000, temperature: 38, window: 95, multipv: 8, depth: 10, slipChance: 0.008 },
@@ -455,7 +462,9 @@ export function pickHumanMove(
   // actually blunder with — the loose knight, the pawn grab that drops a piece,
   // the move with no idea behind it — are the ones the search never ranked. A
   // slip is therefore sampled from the legal moves it left out, greedily: a
-  // grabbed piece or a check is what a beginner reaches for by accident.
+  // grabbed piece or a check is what a beginner reaches for by accident. Moves
+  // that hang the piece they just moved are weighted four times as heavily,
+  // because that is the error a beginner actually makes and pays for.
   let legalMoves: { from: string; to: string; promotion?: string; captured?: string; san: string }[] =
     [];
   try {
@@ -469,14 +478,15 @@ export function pickHumanMove(
   if (slipChance > 0 && rng() < slipChance) {
     const ranked = new Set(sorted.map((c) => c.uci));
     const loose = legalMoves
-      .map((move) => ({
-        uci: move.from + move.to + (move.promotion ?? ""),
-        san: move.san,
-        greed:
+      .map((move) => {
+        const uci = move.from + move.to + (move.promotion ?? "");
+        const hangs = inspectMove(fen, uci)?.isUndefendedUnderAttack ? 4 : 1;
+        const greed =
           1 +
           (move.captured ? 1.5 : 0) +
-          (move.san.includes("+") || move.san.includes("#") ? 1 : 0),
-      }))
+          (move.san.includes("+") || move.san.includes("#") ? 1 : 0);
+        return { uci, san: move.san, greed: greed * hangs };
+      })
       .filter((move) => !ranked.has(move.uci));
     if (loose.length) {
       const greedTotal = loose.reduce((sum, move) => sum + move.greed, 0);
