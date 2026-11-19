@@ -332,7 +332,7 @@ describe("level-scaled blunders", () => {
 
   it("blunders more in a busy position than in a nearly empty one", () => {
     // Six legal moves here, about thirty in the middlegame below, so 0.15 sits
-    // between the two level-scaled chances (0.18 * 0.6 and 0.18 * ~1.13).
+    // between the two level-scaled chances (0.24 * 0.6 and 0.24 * ~1.17).
     const quiet = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 40";
     const busy = "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4";
     const roll = () => 0.15;
@@ -341,6 +341,32 @@ describe("level-scaled blunders", () => {
     const busyPick = pickHumanMove(busy, [cand("d2d4", 0, 1)], 800, "balanced", roll)!;
     expect(busyPick.uci).not.toBe("d2d4");
     expect(new Chess(busy).moves().length).toBeGreaterThan(20);
+  });
+
+  it("weights a slip towards the move that leaves the piece hanging", () => {
+    // White's queen faces a black rook down the d-file. Most legal moves are
+    // safe; the ones that stay on the file lose the queen to the rook, so those
+    // should dominate the slip far more often than an even draw would give.
+    const fen = "3rk3/8/8/8/8/8/8/3QK3 w - - 0 1";
+    const ranked = [cand("e1e2", 0, 1)];
+    let slips = 0;
+    let hangs = 0;
+    for (let i = 0; i < 400; i++) {
+      let call = 0;
+      const rng = () => (call++ === 0 ? 0 : (i + 0.5) / 400);
+      const pick = pickHumanMove(fen, ranked, 800, "balanced", rng)!;
+      if (pick.uci === "e1e2") continue;
+      slips++;
+      const board = new Chess(fen);
+      const move = board.move({
+        from: pick.uci.slice(0, 2),
+        to: pick.uci.slice(2, 4),
+        promotion: "q",
+      });
+      if (board.isAttacked(move.to, "b") && !board.isAttacked(move.to, "w")) hangs++;
+    }
+    expect(slips).toBe(400);
+    expect(hangs / slips).toBeGreaterThan(0.5);
   });
 
   it("never slips at Grandmaster level", () => {
