@@ -55,6 +55,33 @@ bun scripts/human-likeness.mjs /path/to/maia2_blitz.fp16.onnx
 
 This is one small, opening-heavy sample scored by one model. It says the bot's moves are likely human moves for the rating; it does not prove an opponent cannot tell, and it is not an Elo rating.
 
+### Games actually played
+
+`scripts/played-games.mjs` asks the same question of games instead of sampled positions. Every preset level plays itself for five complete games, both sides using the shipped path, each game opened with a different short book line so the five are not the same game five times. Every move the bot then made is scored with Maia-2 at the level's rating and against a depth-12 reference. Over 40 games and 3,966 moves:
+
+| Level | moves | top1 | top3 | mean p | mean rank | accuracy | moves losing >10 win% | slips |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 800 Beginner | 343 | 56% | 75% | 41% | 4.7 / 24 | 86% | 16% | 16% |
+| 1000 Improver | 412 | 69% | 85% | 49% | 3.3 / 23 | 86% | 19% | 8% |
+| 1200 Club | 307 | 54% | 79% | 37% | 3.5 / 33 | 91% | 7% | 5% |
+| 1400 Skilled | 528 | 73% | 91% | 48% | 2.0 / 24 | 86% | 15% | 2% |
+| 1600 Advanced | 502 | 61% | 85% | 43% | 2.7 / 28 | 90% | 7% | 2% |
+| 2000 Expert | 439 | 69% | 91% | 51% | 1.9 / 27 | 91% | 7% | 1% |
+| 2400 Master | 790 | 64% | 91% | 44% | 1.8 / 25 | 96% | 1% | 0% |
+| 2800 Grandmaster | 645 | 61% | 89% | 45% | 1.9 / 25 | 96% | 0% | 0% |
+
+`top1`, `top3`, `mean p` and `rank` are the measures defined above, now over moves a game actually forced. Accuracy and the error column use the same depth-12 reference as the sweep, with mate scores capped at fifteen pawns: uncapped, a decided game turns every trailing move into a thousand-centipawn "loss". `slips` is the share of moves taken from outside the level's own search list — the injected-error branch — so it is not the same thing as a bad move.
+
+The middle of the ladder is in line with its sampled figures, and Beginner comes out higher (56% versus 51%). Grandmaster comes out lower (61% versus 71%) because its games ran into long, quiet endgames where Maia's distribution over legal moves is flat. Five games per level is a small sample, and both sides are the same bot, so the result line says nothing about strength: Beginner finished 3-0-2 from White and Grandmaster drew all five.
+
+Run it with the same pinned model:
+
+```sh
+PG_GAMES=5 bun scripts/played-games.mjs /path/to/maia2_blitz.fp16.onnx
+```
+
+`PG_OUT=summary.json` also writes the PGNs and a per-move `.jsonl` next to it, and `PG_LEVELS=800,1000` limits which levels are played.
+
 ### Engine reliability
 
 - Full initial-position + UCI move history is supplied on every search, so Stockfish can account for repetitions rather than seeing only a FEN snapshot.
@@ -81,7 +108,7 @@ To see how often each level's chosen move matches a depth-12 reference search, r
 and the mean centipawn loss per level. Accuracy against one fixed reference is not an Elo rating and
 does not measure how human a move looks. For that, run
 `bun scripts/human-likeness.mjs <path-to-maia2_blitz.fp16.onnx>`; it scores each level's chosen moves
-with the human model — see Human-likeness above.
+with the human model — see Human-likeness above — and `bun scripts/played-games.mjs <model>` does the same for complete games instead of sampled positions.
 
 ### Checks
 
