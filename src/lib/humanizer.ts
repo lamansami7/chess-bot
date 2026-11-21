@@ -21,6 +21,8 @@ export type HumanPick = {
   lossCp: number;
 };
 
+const HUMAN_POLICY_POWER = 3;
+
 export const STYLE_INFO: Record<HumanStyle, { label: string; blurb: string }> = {
   balanced: { label: "Balanced", blurb: "Natural, all-round play" },
   aggressive: { label: "Aggressive", blurb: "Tactical — captures, checks, sacrifices" },
@@ -420,6 +422,11 @@ export function pickHumanMove(
   // hand-curated opening preference counts for more below Expert level.
   const openingExponent = rating < 2000 ? 1.6 : 1;
 
+  // How hard the human model pulls the choice towards the moves people
+  // actually play. At 1 the model nudges the engine's ranking; a higher power
+  // makes Maia's ordering dominate inside the level's loss window, which is
+  // what makes the *choice* human rather than merely weak. Tuned against
+  // scripts/human-likeness.mjs, which scores every level's moves with Maia.
   const probabilities = new Map(
     (humanProbabilities ?? [])
       .filter(({ p }) => Number.isFinite(p) && p >= 0)
@@ -435,7 +442,7 @@ export function pickHumanMove(
       const info = inspectMove(fen, c.uci);
       const styleW = info ? styleMultiplier(info, style) : 1;
       const humanWeight = useModel
-        ? Math.pow(Math.max(probabilities.get(c.uci)! / maxProbability, 0.001), 0.8)
+        ? Math.pow(Math.max(probabilities.get(c.uci)! / maxProbability, 0.001), HUMAN_POLICY_POWER)
         : 1;
       const historyWeight = info
         ? historyMultiplier(c.uci.slice(0, 2), c.uci.slice(2, 4), info, sideToMove, history)
