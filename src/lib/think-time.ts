@@ -5,6 +5,11 @@
  * answer a recapture in a second and chew on a sharp position for half a
  * minute. This only controls when the chosen move appears — the search itself
  * keeps its own fixed budget, so strength is untouched.
+ *
+ * The pause is capped under a second: waiting up to thirteen seconds for a
+ * reply makes the board feel stalled, and the point of the bot is to practise,
+ * not to watch a clock. Variety survives as a short spread (roughly a fifth of
+ * a second to just over a second) rather than long silences.
  */
 export type ThinkContext = {
   /** Position the move is played in. */
@@ -31,18 +36,18 @@ export function humanThinkDelayMs({
   const recapture = Boolean(last?.captured) && last!.to === move.slice(0, 2);
 
   const base = recapture
-    ? span(700, 1500, random)
+    ? span(150, 320, random)
     : fen.includes("+")
-      ? // In check you have to look; this is where people burn clock.
-        span(2200, 5200, random)
+      ? // In check you have to look; this is the longest pause left.
+        span(300, 650, random)
       : played.length < 6
-        ? span(2400, 5600, random)
+        ? span(260, 600, random)
         : played.length < 20
-          ? span(3200, 8000, random)
-          : span(4200, 13000, random);
+          ? span(240, 620, random)
+          : span(280, 700, random);
 
   // Weaker players move quickly, not because they are fast but because they
   // see less to think about.
-  const pace = rating <= 1000 ? 0.55 : rating <= 1400 ? 0.8 : rating <= 2000 ? 1 : 1.1;
-  return Math.round(Math.min(15000, Math.max(600, base * pace)));
+  const pace = rating <= 1000 ? 0.8 : rating <= 1400 ? 0.9 : rating <= 2000 ? 1 : 1.05;
+  return Math.round(Math.min(900, Math.max(150, base * pace)));
 }
