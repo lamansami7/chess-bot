@@ -236,6 +236,30 @@ describe("human model weighting", () => {
     expect(withModel?.uci).toBe("b1c3");
   });
 
+  it("lets the model decide when it disagrees with the engine's ranking", () => {
+    // The model's pick is 60 cp worse but far more likely for a human.
+    const disagreeing = [cand("g1f3", 20, 1), cand("b1c3", 80, 2)];
+    let seed = 11;
+    const rng = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    const share = (withModel: boolean) => {
+      let picked = 0;
+      const rolls = Array.from({ length: 200 }, rng);
+      for (const roll of rolls) {
+        if (
+          pickHumanMove(START, disagreeing, 1600, "balanced", () => roll, withModel ? weights : undefined)
+            ?.uci === "b1c3"
+        )
+          picked++;
+      }
+      return picked / rolls.length;
+    };
+    expect(share(false)).toBeLessThan(0.5);
+    expect(share(true)).toBeGreaterThan(0.9);
+  });
+
   it("ignores incomplete predictions, rejects poor moves and preserves mate priority", () => {
     expect(
       pickHumanMove(START, candidates, 1600, "balanced", () => 0.5, weights.slice(1))?.uci,
