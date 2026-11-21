@@ -6,7 +6,7 @@ make a chess.com bot a chess engeine a very good one where like if i like i go t
 
 1. Choose your side and one of eight human-style playing levels, from Beginner (800) to Grandmaster (2800). The labels are approximate settings, not measured or certified Elo ratings, and the engine does not simulate an actual person.
 2. Stockfish searches for approximately **750 ms**, but its depth is capped by level — about three plies at Beginner up to an uncapped search at Grandmaster — and its candidate list widens from five lines at the strongest levels to eight at Expert and ten at Beginner. Selection blends its evaluations with positional heuristics and a small hand-curated opening preference, and it avoids aimless early king moves, needless retreats of developed pieces, early rook lifts to the fourth-to-sixth rank, minor pieces drifting back to their own first rank, and shuffles — undoing its own last move or sending a piece back to its starting square. It also takes back on the square it was just captured on, the way people almost always do.
-3. Below Expert level it also allows the occasional outright error: about 24% of moves at Beginner, 14% at Improver, 2% at Advanced and 0.8% at Expert, and never at Grandmaster. An error is not a slightly worse engine line but a legal move the search never ranked at all — a loose piece, a wasted pawn move, often a grab or a stray check — and the moves that leave the piece just moved undefended are favoured, so a slip usually costs material. It is more likely in a busy position than on a nearly empty board. Forced mates are never sacrificed. Lower levels also get a wider loss window and flatter sampling, so they reach the loose but plausible moves weaker players choose instead of a strong engine's second-best idea. After the first ten plies, a Maia-2 blitz model trained on human games contributes move probabilities. These probabilities influence only Stockfish's legal candidates within the selected level's loss window. Known winning mates are prioritized. This hybrid is not identical to Maia's standalone predictions and has not been benchmarked for human move matching or Elo.
+3. Below Expert level it also allows the occasional outright error: about 24% of moves at Beginner, 14% at Improver, 2% at Advanced and 0.8% at Expert, and never at Grandmaster. An error is not a slightly worse engine line but a legal move the search never ranked at all — a loose piece, a wasted pawn move, often a grab or a stray check — and the moves that leave the piece just moved undefended are favoured, so a slip usually costs material. It is more likely in a busy position than on a nearly empty board. Forced mates are never sacrificed. Lower levels also get a wider loss window and flatter sampling, so they reach the loose but plausible moves weaker players choose instead of a strong engine's second-best idea. After the first ten plies, a Maia-2 blitz model trained on human games contributes move probabilities. These probabilities influence only Stockfish's legal candidates within the selected level's loss window. Inside that window the model's ordering now carries most of the weight — a candidate's human probability enters raised to the third power — so the choice is usually one Maia rates as a likely move for that rating, and the measurements are under [Human-likeness](#human-likeness). Known winning mates are prioritized. This hybrid is not identical to Maia's standalone predictions and has not been benchmarked for Elo.
 4. On first use after ten plies, the browser downloads a roughly **43 MB** ONNX model from [dxg7's Maia model mirror](https://github.com/dxg7/maia-chess-models), plus a roughly 15 MB (uncompressed) ONNX Runtime Web binary from this app. Model inference and chess positions stay on the device; the mirror sees the download request. The model is SHA-256 verified. If it fails or times out, the app displays a notice and falls back to its built-in heuristic. The browser's normal HTTP cache may reuse downloads, but offline availability is not guaranteed.
 5. The engine plays its chosen move automatically on this board. Enter the other side's moves by dragging pieces. Undo an exchange or return to setup using the controls beside the board.
 
@@ -23,6 +23,37 @@ The app uses a small hand-curated set of those example positions and modest, man
 ### Error model
 
 The human-style selection is heuristic, not a trained model of any specific player. Its "errors" are deliberately injected: a level-scaled chance of playing a legal move the search never ranked, weighted towards captures, checks and moves that hang the piece being moved, and scaled by how many legal moves the position offers. That wording is deliberate — at a beginner's search depth the engine's whole reported list is reasonable, so an error has to come from outside it, and its cost is not capped. Forced mates are never sacrificed. None of this is calibrated against real games, so the accuracy a given level produces in your own games will vary; self-play measurements placed Beginner around 74% (roughly a quarter of its moves lose more than a pawn), Expert around 92% and Grandmaster around 99% on a per-move accuracy metric against a depth-12 reference, searching moves outside that reference's top lines rather than scoring them as free. Those figures come from `scripts/accuracy-sweep.mjs` and are not an Elo estimate.
+
+### Human-likeness
+
+`scripts/human-likeness.mjs` measures how human the chosen moves are. It mirrors the board's path — the level's MultiPV and depth, the 750 ms budget, Maia-2 from ply ten, the shipped selection — and then asks the same Maia-2 blitz model, conditioned on the level's rating, how likely a human would be to play the move. Over 25 positions and ten repetitions per level (250 moves each) it reports `top1` (the move is Maia's most likely human move), `top3` (inside Maia's three most likely), `mean p` (the probability Maia gives the move played) and `rank` (its place in Maia's ordering of the legal moves).
+
+Measured at the shipped settings:
+
+| Level | top1 | top3 | mean p | mean rank | accuracy | moves over 100 cp |
+| --- | --- | --- | --- | --- | --- | --- |
+| 800 Beginner | 51% | 58% | 32% | 8.4 / 36 | 81% | 20% |
+| 1000 Improver | 62% | 71% | 39% | 5.1 / 36 | 89% | 8% |
+| 1200 Club | 56% | 78% | 43% | 3.3 / 36 | 94% | 2% |
+| 1400 Skilled | 62% | 76% | 45% | 3.2 / 36 | 93% | 2% |
+| 1600 Advanced | 60% | 82% | 47% | 2.9 / 36 | 95% | 1% |
+| 2000 Expert | 71% | 84% | 51% | 2.4 / 36 | 96% | 1% |
+| 2400 Master | 67% | 90% | 52% | 2.1 / 36 | 98% | 0% |
+| 2800 Grandmaster | 71% | 87% | 53% | 2.1 / 36 | 99% | 0% |
+
+Accuracy and the over-100 cp share come from the same run, so the human model is in the loop as it is in the app; they therefore sit slightly above the model-free sweep described under Error model.
+
+Before the model's ordering was given this much weight, the same harness measured `top1` of 34%, 39%, 45%, 48%, 50%, 56%, 63% and 65% from Beginner to Grandmaster, with mean p of 24%–51%. Raising the weight lifted every level and did not cost accuracy.
+
+Read those numbers against these baselines: Maia's own first choice averages 57%–64% probability in these positions, so a perfect imitator would score `top1` 100%; Stockfish's top line instead matches Maia's top move 40%–64% of the time, with mean p of 38%–52%. Run-to-run variation is a few points, because the timed searches can stop a ply earlier or later.
+
+Run it with the pinned model (42.5 MB, SHA-256 starting `fdfa2a8d`), whose bytes the script verifies before use:
+
+```sh
+bun scripts/human-likeness.mjs /path/to/maia2_blitz.fp16.onnx
+```
+
+This is one small, opening-heavy sample scored by one model. It says the bot's moves are likely human moves for the rating; it does not prove an opponent cannot tell, and it is not an Elo rating.
 
 ### Engine reliability
 
@@ -48,7 +79,9 @@ To see how often each level's chosen move matches a depth-12 reference search, r
 `bun scripts/accuracy-sweep.mjs` (it imports the shipped selection modules, so it needs Bun; set
 `ACC_LEVELS=800` for a single level). It prints accuracy, how often the engine's top move was played
 and the mean centipawn loss per level. Accuracy against one fixed reference is not an Elo rating and
-does not measure how human a move looks.
+does not measure how human a move looks. For that, run
+`bun scripts/human-likeness.mjs <path-to-maia2_blitz.fp16.onnx>`; it scores each level's chosen moves
+with the human model — see Human-likeness above.
 
 ### Checks
 
