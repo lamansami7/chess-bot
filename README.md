@@ -6,7 +6,7 @@ make a chess.com bot a chess engeine a very good one where like if i like i go t
 
 1. Choose your side and one of eight human-style playing levels, from Beginner (800) to Grandmaster (2800). The labels are approximate settings, not measured or certified Elo ratings, and the engine does not simulate an actual person.
 2. Stockfish searches for approximately **750 ms**, but its depth is capped by level — about three plies at Beginner up to an uncapped search at Grandmaster — and its candidate list widens from five lines at the strongest levels to eight at Expert and ten at Beginner. Selection blends its evaluations with positional heuristics and a small hand-curated opening preference, and it avoids aimless early king moves, needless retreats of developed pieces, early rook lifts to the fourth-to-sixth rank, minor pieces drifting back to their own first rank, and shuffles — undoing its own last move or sending a piece back to its starting square. It also takes back on the square it was just captured on, the way people almost always do.
-3. Below Expert level it also allows the occasional outright error: about 24% of moves at Beginner, 14% at Improver, 2% at Advanced and 0.8% at Expert, and never at Grandmaster. An error is not a slightly worse engine line but a legal move the search never ranked at all — a loose piece, a wasted pawn move, often a grab or a stray check — and the moves that leave the piece just moved undefended are favoured, so a slip usually costs material. It is more likely in a busy position than on a nearly empty board. Forced mates are never sacrificed. Lower levels also get a wider loss window and flatter sampling, so they reach the loose but plausible moves weaker players choose instead of a strong engine's second-best idea. From the first move, a Maia-2 blitz model trained on human games contributes move probabilities. These probabilities influence only Stockfish's legal candidates within the selected level's loss window. In the opening a candidate's human probability enters raised to 1.5, so it tips the balance without overriding the curated opening preference; once the middlegame starts it enters raised to the ninth power and the model's ordering leads inside that window. The choice is therefore usually one Maia rates as a likely move for that rating, and the measurements are under [Human-likeness](#human-likeness). Known winning mates are prioritized. This hybrid is not identical to Maia's standalone predictions and has not been benchmarked for Elo.
+3. Below Expert level it also allows the occasional outright error: about 24% of moves at Beginner, 14% at Improver, 2% at Advanced and 0.8% at Expert, and never at Grandmaster. An error is not a slightly worse engine line but a legal move the search never ranked at all — a loose piece, a wasted pawn move, often a grab or a stray check — and the moves that leave the piece just moved undefended are favoured, so a slip usually costs material. When the model is available the slip is weighted by it too, so the error is one a player of that rating might plausibly consider rather than an arbitrary legal move; the error rate itself is unchanged. It is more likely in a busy position than on a nearly empty board. Forced mates are never sacrificed. Lower levels also get a wider loss window and flatter sampling, so they reach the loose but plausible moves weaker players choose instead of a strong engine's second-best idea. From the first move, a Maia-2 blitz model trained on human games contributes move probabilities. These probabilities influence only Stockfish's legal candidates within the selected level's loss window. In the opening a candidate's human probability enters raised to 1.5, so it tips the balance without overriding the curated opening preference; once the middlegame starts it enters raised to the ninth power and the model's ordering leads inside that window. The choice is therefore usually one Maia rates as a likely move for that rating, and the measurements are under [Human-likeness](#human-likeness). Known winning mates are prioritized. This hybrid is not identical to Maia's standalone predictions and has not been benchmarked for Elo.
 4. On first use, the browser downloads a roughly **43 MB** ONNX model from [dxg7's Maia model mirror](https://github.com/dxg7/maia-chess-models), plus a roughly 15 MB (uncompressed) ONNX Runtime Web binary from this app. Model inference and chess positions stay on the device; the mirror sees the download request. The model is SHA-256 verified. If it fails or times out, the app displays a notice and falls back to its built-in heuristic. The browser's normal HTTP cache may reuse downloads, but offline availability is not guaranteed.
 5. The engine plays its chosen move automatically on this board. Enter the other side's moves by dragging pieces. Undo an exchange or return to setup using the controls beside the board.
 
@@ -32,18 +32,18 @@ Measured at the shipped settings:
 
 | Level | top1 | top3 | mean p | mean rank | accuracy | moves over 100 cp |
 | --- | --- | --- | --- | --- | --- | --- |
-| 800 Beginner | 54% | 66% | 37% | 6.8 / 36 | 82% | 20% |
-| 1000 Improver | 68% | 82% | 44% | 4.0 / 36 | 91% | 10% |
-| 1200 Club | 77% | 91% | 54% | 2.0 / 36 | 95% | 2% |
-| 1400 Skilled | 73% | 93% | 54% | 2.0 / 36 | 95% | 2% |
-| 1600 Advanced | 71% | 94% | 55% | 1.7 / 36 | 96% | 2% |
-| 2000 Expert | 82% | 95% | 59% | 1.5 / 36 | 97% | 1% |
-| 2400 Master | 84% | 98% | 60% | 1.3 / 36 | 98% | 0% |
-| 2800 Grandmaster | 82% | 99% | 60% | 1.2 / 36 | 99% | 0% |
+| 800 Beginner | 57% | 74% | 38% | 4.0 / 36 | 86% | 16% |
+| 1000 Improver | 67% | 86% | 45% | 2.7 / 36 | 90% | 7% |
+| 1200 Club | 76% | 92% | 54% | 1.6 / 36 | 95% | 2% |
+| 1400 Skilled | 74% | 92% | 54% | 1.7 / 36 | 95% | 2% |
+| 1600 Advanced | 68% | 94% | 55% | 1.7 / 36 | 96% | 1% |
+| 2000 Expert | 80% | 98% | 59% | 1.4 / 36 | 96% | 2% |
+| 2400 Master | 83% | 97% | 60% | 1.3 / 36 | 98% | 0% |
+| 2800 Grandmaster | 82% | 97% | 60% | 1.3 / 36 | 99% | 0% |
 
 Accuracy and the over-100 cp share come from the same run, so the human model is in the loop as it is in the app; they therefore sit slightly above the model-free sweep described under Error model.
 
-Before the model's ordering was given this much weight, the same harness measured `top1` of 51%, 62%, 56%, 62%, 60%, 71%, 67% and 71% from Beginner to Grandmaster, with mean p of 32%–53%. Letting the model lead after the opening and run from the first move lifted `top1` by 3–21 points and mean p by 5–11 points, and accuracy rose slightly at every level rather than falling, because the move still has to be inside the level's own loss window. Beginner gains least: its deliberate slips are what keep it at 54%, not the model. Grandmaster's mean p of 60% is close to the 64% its top move averages, so there is little headroom left there.
+Before the model's ordering was given this much weight, the same harness measured `top1` of 51%, 62%, 56%, 62%, 60%, 71%, 67% and 71% from Beginner to Grandmaster, with mean p of 32%–53%. Letting the model lead after the opening and run from the first move lifted `top1` by 3–21 points and mean p by 5–11 points, and accuracy rose slightly at every level rather than falling, because the move still has to be inside the level's own loss window. Beginner gains least: its deliberate slips are what hold it back, not the model. Weighting those slips by the model as well — so a beginner's error is a move a beginner might actually consider — took its `top1` from 54% to 57%, `top3` from 66% to 74%, its mean rank from 6.8 to 4.0 and its accuracy from 82% to 86%, with the slip rate unchanged; every other level moved by one to three points, which is the harness's run-to-run noise. Grandmaster's mean p of 60% is close to the 64% its top move averages, so there is little headroom left there.
 
 Read those numbers against these baselines: Maia's own first choice averages 57%–64% probability in these positions, so a perfect imitator would score `top1` 100%; Stockfish's top line instead matches Maia's top move 40%–64% of the time, with mean p of 38%–52%. Run-to-run variation is a few points, because the timed searches can stop a ply earlier or later.
 
@@ -57,22 +57,22 @@ This is one small, opening-heavy sample scored by one model. It says the bot's m
 
 ### Games actually played
 
-`scripts/played-games.mjs` asks the same question of games instead of sampled positions. Every preset level plays itself for five complete games, both sides using the shipped path, each game opened with a different short book line so the five are not the same game five times. Every move the bot then made is scored with Maia-2 at the level's rating and against a depth-12 reference. Over 40 games and 3,700 moves:
+`scripts/played-games.mjs` asks the same question of games instead of sampled positions. Every preset level plays itself for five complete games, both sides using the shipped path, each game opened with a different short book line so the five are not the same game five times. Every move the bot then made is scored with Maia-2 at the level's rating and against a depth-12 reference. Over 40 games and 4,089 moves:
 
 | Level | moves | top1 | top3 | mean p | mean rank | accuracy | moves losing >10 win% | slips |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 800 Beginner | 455 | 61% | 76% | 42% | 4.8 / 23 | 86% | 15% | 14% |
-| 1000 Improver | 347 | 66% | 84% | 43% | 3.1 / 25 | 88% | 12% | 9% |
-| 1200 Club | 461 | 63% | 82% | 43% | 3.3 / 27 | 89% | 11% | 5% |
-| 1400 Skilled | 386 | 66% | 91% | 47% | 2.3 / 28 | 88% | 12% | 3% |
-| 1600 Advanced | 393 | 67% | 91% | 47% | 2.2 / 31 | 89% | 15% | 3% |
-| 2000 Expert | 578 | 71% | 92% | 50% | 1.8 / 27 | 88% | 15% | 1% |
-| 2400 Master | 429 | 70% | 91% | 50% | 1.9 / 27 | 96% | 0% | 0% |
-| 2800 Grandmaster | 651 | 66% | 89% | 49% | 1.9 / 25 | 94% | 5% | 0% |
+| 800 Beginner | 314 | 65% | 78% | 41% | 3.5 / 28 | 85% | 20% | 19% |
+| 1000 Improver | 497 | 66% | 80% | 43% | 3.0 / 24 | 86% | 14% | 7% |
+| 1200 Club | 626 | 70% | 88% | 47% | 2.3 / 24 | 86% | 16% | 3% |
+| 1400 Skilled | 370 | 64% | 89% | 44% | 2.2 / 30 | 90% | 10% | 3% |
+| 1600 Advanced | 489 | 68% | 89% | 50% | 2.0 / 27 | 85% | 19% | 2% |
+| 2000 Expert | 516 | 72% | 91% | 50% | 1.8 / 25 | 92% | 5% | 1% |
+| 2400 Master | 617 | 72% | 93% | 50% | 1.6 / 24 | 91% | 12% | 0% |
+| 2800 Grandmaster | 660 | 62% | 89% | 46% | 1.8 / 27 | 93% | 8% | 0% |
 
 `top1`, `top3`, `mean p` and `rank` are the measures defined above, now over moves a game actually forced. Accuracy and the error column use the same depth-12 reference as the sweep, with mate scores capped at fifteen pawns: uncapped, a decided game turns every trailing move into a thousand-centipawn "loss". `slips` is the share of moves taken from outside the level's own search list — the injected-error branch — so it is not the same thing as a bad move.
 
-Games score a little below the sampled harness at most levels — Club 63% against 77%, Grandmaster 66% against 82% — because a real game spends moves in the lightly weighted opening and in long, quiet endgames where Maia's distribution is flat. Beginner is the exception, at 61% against 54%, since its slips are shared by both sides in a self-play game. Accuracy in these games is 86–96%, at or a point or two below the previous run: following the model more closely buys human-look at a small cost in engine-referenced accuracy. Five games per level is a small sample, and both sides are the same bot, so the result line says nothing about strength: Beginner finished 3-0-2 from White and Grandmaster 1-4-0.
+Games score a little below the sampled harness at most levels — Club 70% against 76%, Grandmaster 62% against 82% — because a real game spends moves in the lightly weighted opening and in long, quiet endgames where Maia's distribution is flat. Beginner is the exception, at 65% against 57%, since its slips are shared by both sides in a self-play game. Accuracy in these games is 85–93%, and differentiating it by level is not meaningful at five games each: Grandmaster's two long draws and its one loss move its average more than any property of the level does. Five games per level is a small sample, and both sides are the same bot, so the result line says nothing about strength: Beginner finished 2-0-3 from White and Grandmaster 1-4-0.
 
 Run it with the same pinned model:
 
@@ -128,6 +128,8 @@ Two misses survive at the top, both the same shape: a bare king and queen agains
 
 This does not change human-likeness: the extra search exists only in won positions, and every other position takes exactly the path it took before. The forced-mate harness still reports 6 of 7 for every level, and its one miss is the position whose reference label disagrees between two reference runs (nine at depth 18, twelve at depth 30, and twelve is impossible for that material).
 
+A later re-run of the same ladder, on the code that ships here, mated 14 of 14 at Beginner, Improver, Club, Skilled, Advanced and Expert, 13 of 14 at Master and 12 of 14 at Grandmaster, with the deepest proof between mate in 10 and mate in 17. Giving the conversion search 1.6 s instead of 1.2 s did not change that beyond one position in either direction, and cost about 400 ms on the worst reply, so it was left at 1.2 s.
+
 ### Finishing a won game
 
 A won position used to be played like any other, and that is what let it run on. Two rules now stop that, and both only apply where the game is already decided:
@@ -147,6 +149,21 @@ A won position used to be played like any other, and that is what let it run on.
 "Unfinished" means still playing after 60 moves: the report this change came from was a Club game that had not finished at move 48. The two middlegames are the ones that matter, and they are the ones that changed — clean finishes at every level, where two of them used to run past sixty moves. Not every individual game improves: at 800 the rook-up game mated in 23 before and 35 after, and at 2000 the queen-up game took 43 against 45. Those are one sample each and both stay inside a normal conversion length.
 
 The cost is on the same move. A decided position now spends its 1.2 s search and then plays it, where before it often spent the search and ignored it: measured across those games, Club's mean time per move in a won position went from 149–467 ms to about 1 s. Every position that is not decided keeps its ordinary reply — the level's search finishes in tens of milliseconds at the bottom of the ladder, plus a pause of at most 320 ms that overlaps it.
+
+Every level was then run through the same four positions once more, so the table covers the whole ladder rather than three levels:
+
+| Level | queen up (31 pieces) | rook up (31 pieces) | rook up (10 pieces) | Q+R up (12 pieces) | mean moves | mean ms per move |
+| --- | --- | --- | --- | --- | --- | --- |
+| 800 Beginner | 32 | 39 | **1** | **3** | 18.8 | 954 |
+| 1000 Improver | 43 | 38 | **1** | **3** | 21.3 | 1029 |
+| 1200 Club | 21 | 53 | **1** | **3** | 19.5 | 1031 |
+| 1400 Skilled | 37 | 34 | **1** | **3** | 18.8 | 974 |
+| 1600 Advanced | 23 | 39 | **1** | **3** | 16.5 | 918 |
+| 2000 Expert | 36 | 34 | **1** | **3** | 18.5 | 1005 |
+| 2400 Master | 25 | 32 | **1** | **3** | 15.3 | 1458 |
+| 2800 Grandmaster | 25 | 39 | **1** | **3** | 17.0 | 1674 |
+
+All thirty-two games finished; nothing ran to the sixty-move cap. The two bare-material endings are mate in one and mate in three at every level, so the middlegames are where the spread lives — and it does not follow strength: Beginner's 18.8-move mean beats Club's 19.5, because the deep conversion search is the same at every level and what changes is how the defender happens to respond. Club's own two games took 21 and 53 moves in the same run, so read the columns as typical, not exact. The ms/move columns are means over won positions only, where the 1.2 s conversion search runs nearly every move; Master and Grandmaster spend more per move because their own search is the slower uncapped one.
 
 All four harnesses are re-runnable:
 
@@ -193,7 +210,7 @@ npx tsc --noEmit
 npm run build
 ```
 
-Tests cover setup-to-game flow, automatic responses, undoing an exchange, cancellation on session reset, Black's first turn, human-style level selection, mate prioritization, the shortest mate winning at every level and in maximum mode, a mating move landing with no pause, engine move selection, cancellation of worker searches, and the level-scaled error model (rate, position sharpness, unranked legal moves, hanging-piece weighting and mate priority).
+Tests cover setup-to-game flow, automatic responses, undoing an exchange, cancellation on session reset, Black's first turn, human-style level selection, mate prioritization, the shortest mate winning at every level and in maximum mode, a mating move landing with no pause, engine move selection, cancellation of worker searches, and the level-scaled error model (rate, position sharpness, unranked legal moves, hanging-piece weighting, model-weighted slips and mate priority).
 
 This project was built with [Lovable](https://lovable.dev).
 

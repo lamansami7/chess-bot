@@ -506,7 +506,12 @@ export function pickHumanMove(
           1 +
           (move.captured ? 1.5 : 0) +
           (move.san.includes("+") || move.san.includes("#") ? 1 : 0);
-        return { uci, san: move.san, greed: greed * hangs };
+        // A beginner's error is still a move a beginner would consider, so the
+        // human model weights the slip as well: a move it rates plausible for
+        // this rating is preferred over a legal move nobody would look at. It
+        // only reorders the errors — the error rate itself is untouched.
+        const plausible = useModel ? Math.max(probabilities.get(uci)! / maxProbability, 0.001) : 1;
+        return { uci, san: move.san, greed: greed * hangs * plausible };
       })
       .filter((move) => !ranked.has(move.uci));
     if (loose.length) {
