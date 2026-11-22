@@ -262,6 +262,82 @@ export function isConversionEndgame(fen: string, result: EngineResult): boolean 
   return score !== null && score >= CONVERSION_CP;
 }
 
+/**
+ * A move the human model prefers that the level's own search never listed.
+ *
+ * Every level chooses from the lines its own search returned, and at low depth
+ * that list is missing the move Maia-2 rates most likely for the rating more
+ * often than the weighting alone suggests: measured on the human-likeness
+ * positions, the model's first choice was absent from the candidate list 0%–12%
+ * of the time depending on the level, and that absence — not the weighting — was
+ * the ceiling on how often the bot could play the human move. The selector can
+ * only choose a move it was given, so no amount of weight fixes this.
+ *
+ * The move is not played on the model's word alone. The caller verifies it with
+ * one short search of that move alone, and the candidate is added only when the
+ * position it leads to is inside the level's own loss window. A move that hangs
+ * material is therefore refused exactly like any other, and a deliberate slip
+ * still outranks it, so the level's character does not change.
+ */
+export const HUMAN_RESCUE_MIN_P = 0.25;
+
+export function unlistedHumanMove(
+  game: Chess,
+  result: EngineResult,
+  probabilities: HumanProbability[],
+): string | null {
+  const legal = new Set(game.moves({ verbose: true }).map((move) => move.lan));
+  const listed = new Set(result.candidates.map((candidate) => candidate.uci));
+  const rated = new Map(
+    probabilities.filter((entry) => Number.isFinite(entry.p)).map((entry) => [entry.uci, entry.p]),
+  );
+  // A partial prediction says nothing about the moves it left out, so it cannot
+  // be the reason to play one of them: the model only leads when it scored every
+  // candidate the level's search returned, exactly as the selector requires.
+  if (!result.candidates.length || !result.candidates.every((c) => rated.has(c.uci))) return null;
+  const best = probabilities
+    .filter((entry) => Number.isFinite(entry.p) && legal.has(entry.uci))
+    .sort((a, b) => b.p - a.p)[0];
+  if (!best || listed.has(best.uci) || best.p < HUMAN_RESCUE_MIN_P) return null;
+  return best.uci;
+}
+
+/** Whether a move, once verified, is inside this level's own loss window. */
+export function withinLevelWindow(lossCp: number, rating: number): boolean {
+  return lossCp <= ratingParams(rating).window;
+}
+
+/**
+ * The rescued move as an extra candidate, or null when there is nothing to add.
+ *
+ * `verify` returns the score for the side to move after playing `uci`, or null
+ * when it could not be established (a mate line, or no answer). The comparison
+ * is against the level's own best score, so the rescued move is held to exactly
+ * the standard its other candidates were.
+ */
+export async function rescuedCandidate(
+  game: Chess,
+  result: EngineResult,
+  probabilities: HumanProbability[],
+  rating: number,
+  verify: (uci: string) => Promise<number | null>,
+): Promise<Candidate | null> {
+  const uci = unlistedHumanMove(game, result, probabilities);
+  const best = result.candidates[0];
+  if (!uci || !best || best.mate !== null || best.scoreCp === null) return null;
+  const score = await verify(uci);
+  if (score === null) return null;
+  if (!withinLevelWindow(best.scoreCp - score, rating)) return null;
+  return {
+    uci,
+    pv: [uci],
+    scoreCp: score,
+    mate: null,
+    depth: best.depth,
+    multipv: result.candidates.length + 1,
+  };
+}
+
 /** Use Stockfish's final decision, not a provisional info line from an earlier iteration. */
 export function selectEngineMove(
   game: Chess,

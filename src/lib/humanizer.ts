@@ -33,10 +33,39 @@ export type HumanPick = {
 // the chosen move at 77% to 93% of the probability Maia gives its own first
 // choice in the same position. At ten the same run reads 87% to 98%: the model
 // now leads from the first move and the curated preference only breaks ties
-// inside its ordering. Twenty measured 94.5% against ten's 94.8%, a run-to-run
-// difference rather than a gain, so the power stops at ten.
-const HUMAN_POLICY_POWER = 10;
+// inside its ordering.
+//
+// Ten to twenty-four is where it stops being a nudge. At ten the non-model
+// terms could still overturn the model inside its own window: a 1.5x style
+// bonus or a 1.8x recapture bonus beats a probability ratio of 1.04, which is
+// exactly the sort of near-tie the model exists to settle. At twenty-four the
+// model's ordering survives those multipliers unless the two moves are within
+// about 2% of each other, so the human tells now decide only what the model
+// rates as a tie. Measured over the same 25 positions and 500 moves per level,
+// `top1` rose 4 to 9 points at six of the eight levels and the chosen move moved
+// from 95.0% of Maia's ceiling to 96.1% on average; per-move accuracy fell by a
+// point at five levels and rose at one, which is what letting a human policy
+// lead costs.
+//
+// A higher power alone cannot close the rest: the selector can only choose a
+// move the level's search returned, and at low depth the model's first choice is
+// sometimes not in that list at all. scripts/human-likeness.mjs reports that
+// share as `reach`, and the board now rescues the missing move with one short
+// verification search (see move-policy.ts) rather than by weighting harder.
+const HUMAN_POLICY_POWER = 24;
 
+// How hard the same model pulls the *deliberate error* towards the mistakes
+// this rating actually makes.
+//
+// A slip is drawn from the legal moves the level's own search never ranked, and
+// those moves used to be weighted by Maia's probability linearly. That made the
+// slip human in frequency but not in shape: at Improver, where one move in nine
+// is an intentional error, the slot was often filled by a move Maia rates at a
+// fraction of a percent, which is not what an 1000 player does. The exponent
+// stays below the selection power: a slip must still be a mistake, so among
+// unranked moves the model only decides *which* mistake, not whether to make
+// one.
+const SLIP_POLICY_POWER = 3;
 export const STYLE_INFO: Record<HumanStyle, { label: string; blurb: string }> = {
   balanced: { label: "Balanced", blurb: "Natural, all-round play" },
   aggressive: { label: "Aggressive", blurb: "Tactical — captures, checks, sacrifices" },
@@ -109,6 +138,15 @@ export type MoveRecord = {
 // levels produce the loose but plausible moves people actually play. Tuned by
 // hand, not measured against human games.
 //
+// The line counts below are wide on purpose. A shallow search's ten lines are a
+// shortlist, not the human range: measured on the human-likeness positions, the
+// move Maia-2 rates most likely for the rating was missing from a ten-line list
+// 8%-12% of the time, and a move that is never returned can never be played. At
+// 20/16/16/12 lines for the four lowest levels that share falls to roughly zero
+// (`reach` 100% at Beginner through Skilled in the shipped run), and the extra
+// lines cost no accuracy once the model leads and the loss window still filters
+// them.
+//
 // A weak player is also not merely "the same engine with more noise": every
 // dozen moves or so they make a genuine error. `slipChance` models that, and it
 // is concentrated at the bottom of the ladder — Grandmaster never slips.
@@ -128,10 +166,10 @@ export type MoveRecord = {
 // to 90% and its slip rate from 19% to 7%. Improver already sat just above it, so the
 // bottom two levels are close in strength; every other anchor is untouched.
 const ANCHORS = [
-  { rating: 800, temperature: 145, window: 280, multipv: 10, depth: 6, slipChance: 0.07 },
-  { rating: 1000, temperature: 140, window: 295, multipv: 10, depth: 5, slipChance: 0.11 },
-  { rating: 1200, temperature: 80, window: 190, multipv: 10, depth: 5, slipChance: 0.04 },
-  { rating: 1600, temperature: 55, window: 130, multipv: 8, depth: 7, slipChance: 0.02 },
+  { rating: 800, temperature: 145, window: 280, multipv: 20, depth: 6, slipChance: 0.07 },
+  { rating: 1000, temperature: 140, window: 295, multipv: 16, depth: 5, slipChance: 0.11 },
+  { rating: 1200, temperature: 80, window: 190, multipv: 16, depth: 5, slipChance: 0.04 },
+  { rating: 1600, temperature: 55, window: 130, multipv: 12, depth: 7, slipChance: 0.02 },
   { rating: 2000, temperature: 38, window: 95, multipv: 8, depth: 10, slipChance: 0.008 },
   { rating: 2400, temperature: 20, window: 50, multipv: 5, depth: 14, slipChance: 0.002 },
   { rating: 2800, temperature: 9, window: 25, multipv: 5, depth: 64, slipChance: 0 },
@@ -508,7 +546,9 @@ export function pickHumanMove(
         // human model weights the slip as well: a move it rates plausible for
         // this rating is preferred over a legal move nobody would look at. It
         // only reorders the errors — the error rate itself is untouched.
-        const plausible = useModel ? Math.max(probabilities.get(uci)! / maxProbability, 0.001) : 1;
+        const plausible = useModel
+          ? Math.pow(Math.max(probabilities.get(uci)! / maxProbability, 0.001), SLIP_POLICY_POWER)
+          : 1;
         return { uci, san: move.san, greed: greed * hangs * plausible };
       })
       .filter((move) => !ranked.has(move.uci));
