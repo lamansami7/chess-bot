@@ -157,12 +157,13 @@ function Index() {
           position,
         })
         .catch(() => null);
-      // Maia-2's training excludes the first ten plies; use the curated opening
-      // preference there and only load the larger model for later positions.
-      // The prediction runs alongside the search and the board never waits more
-      // than MAIA_GRACE_MS past the search for it.
+      // The human model runs from the first move; the selector weights it
+      // lightly in the opening, where its raw pick is noisier than the curated
+      // preference, and heavily once the middlegame starts. The prediction runs
+      // alongside the search and the board never waits more than MAIA_GRACE_MS
+      // past the search for it.
       let prediction: Promise<HumanProbability[]> | undefined;
-      if (played.length >= 10 && !maiaFailed.current) {
+      if (!maiaFailed.current) {
         if (!maiaRef.current) setMaiaStatus("loading");
         try {
           const { MaiaEngine } = await import("@/lib/maia");
@@ -423,12 +424,12 @@ function Index() {
             </fieldset>
             <p className="field-note">
               Moves are played automatically after a short pause that varies by position — a quick
-              recapture, longer when the position is sharp. After five moves per side, Maia-2 adds a
-              human-game-trained preference. The first use downloads a 43 MB model from
-              dxg7.github.io, plus a browser runtime; it runs on your device. If unavailable, the
-              built-in heuristic is used instead. Maia's rating input groups all levels below 1100
-              together and all levels 2000 and above together; the engine settings still vary by
-              level.
+              recapture, longer when the position is sharp. From the first move, Maia-2 adds a
+              human-game-trained preference, weighted more heavily once the opening is over. The
+              first use downloads a 43 MB model from dxg7.github.io, plus a browser runtime; it runs
+              on your device. If unavailable, the built-in heuristic is used instead. Maia's rating
+              input groups all levels below 1100 together and all levels 2000 and above together;
+              the engine settings still vary by level.
             </p>
             <button
               className="btn-primary start-button"
