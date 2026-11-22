@@ -1,7 +1,12 @@
 import { Chess } from "chess.js";
 import { describe, expect, it } from "vitest";
 import type { EngineResult } from "./engine";
-import { mateProbeOptions, selectEngineMove } from "./move-policy";
+import {
+  isConversionEndgame,
+  mateProbeOptions,
+  selectEngineMove,
+  shouldProbeForMate,
+} from "./move-policy";
 
 function result(bestMove: string, provisional = "d2d4"): EngineResult {
   return {
@@ -77,5 +82,61 @@ describe("strong, legal final move selection", () => {
     expect(selectEngineMove(mate, result("h8h7"), true, 2800, "balanced")).toBeNull();
     const draw = new Chess("7k/8/6K1/8/8/8/8/8 w - - 0 1");
     expect(selectEngineMove(draw, result("g6f6"), true, 2800, "balanced")).toBeNull();
+  });
+});
+
+describe("when the extra mate look is worth its time", () => {
+  const scored = (scoreCp: number | null, mate: number | null = null): EngineResult => ({
+    ...result("d2d4"),
+    candidates: [{ uci: "d2d4", pv: ["d2d4"], scoreCp, mate, depth: 5, multipv: 1 }],
+  });
+
+  it("skips a quiet position, where no mate in its list can change the move", () => {
+    expect(shouldProbeForMate(1200, scored(20))).toBe(false);
+    expect(shouldProbeForMate(1600, scored(140))).toBe(false);
+  });
+
+  it("looks where the level's own search says the position is decided", () => {
+    expect(shouldProbeForMate(1200, scored(400))).toBe(true);
+    expect(shouldProbeForMate(1600, scored(150))).toBe(true);
+  });
+
+  it("never looks when the level's own search is already deeper than the probe", () => {
+    expect(shouldProbeForMate(2000, scored(900))).toBe(false);
+    expect(shouldProbeForMate(2800, scored(900))).toBe(false);
+  });
+
+  it("skips a position whose own search already proved a mate", () => {
+    expect(shouldProbeForMate(1200, scored(null, 3))).toBe(false);
+  });
+
+  it("looks when the level's search returned nothing to score", () => {
+    expect(shouldProbeForMate(1200, { ...result("d2d4"), candidates: [] })).toBe(true);
+  });
+});
+
+describe("converting a won endgame", () => {
+  const wonEndgame = "8/8/4k3/8/8/2K5/8/3Q4 w - - 0 1";
+  const engineMove: EngineResult = {
+    ...result("d1d5"),
+    candidates: [
+      { uci: "d1d5", pv: ["d1d5"], scoreCp: 480, mate: null, depth: 10, multipv: 1 },
+      { uci: "d1h5", pv: ["d1h5"], scoreCp: 460, mate: null, depth: 10, multipv: 2 },
+    ],
+  };
+
+  it("plays the engine's own move instead of sampling a weaker one", () => {
+    for (let i = 0; i < 25; i++) {
+      expect(selectEngineMove(new Chess(wonEndgame), engineMove, false, 800, "balanced")).toBe(
+        "d1d5",
+      );
+    }
+  });
+
+  it("leaves the ordinary human choice alone while the position is undecided", () => {
+    expect(isConversionEndgame(wonEndgame, engineMove)).toBe(true);
+    expect(
+      isConversionEndgame("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", engineMove),
+    ).toBe(false);
   });
 });
