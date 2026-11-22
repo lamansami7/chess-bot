@@ -207,15 +207,11 @@ describe("session setup and focused game", () => {
       expect.any(String),
       expect.objectContaining({ multipv: 5 }),
     );
-    expect(selectMove).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.anything(),
-      false,
-      2800,
-      "balanced",
-    );
+    expect(selectMove).toHaveBeenCalled();
+    // The human model runs from the first move, so a prediction may ride along.
+    expect(selectMove.mock.lastCall?.slice(2, 5)).toEqual([false, 2800, "balanced"]);
   });
-  it("uses human model predictions after ten plies and keeps the position history", async () => {
+  it("uses human model predictions from the first move and keeps the position history", async () => {
     const moves = ["e2e4", "g1f3", "f1c4", "d2d3", "e1g1", "b1c3"];
     analyze.mockImplementation(async (_fen: string, options: { position: { moves: string[] } }) => {
       const uci = moves[options.position.moves.length / 2]!;
@@ -233,7 +229,7 @@ describe("session setup and focused game", () => {
       "Opponent O-O",
     ])
       await click(move);
-    expect(predict).toHaveBeenCalledTimes(1);
+    expect(predict).toHaveBeenCalled();
     expect(selectMove).toHaveBeenLastCalledWith(
       expect.anything(),
       expect.anything(),
