@@ -27,6 +27,7 @@ import { fileURLToPath } from "node:url";
 import { Chess } from "chess.js";
 import { ratingParams } from "../src/lib/humanizer.ts";
 import {
+  convertSearchOptions,
   mateProbeOptions,
   selectEngineMove,
   shortestMate,
@@ -279,12 +280,21 @@ for (const rating of LEVELS) {
       console.log(`  ${position.name}: ${error.message}`);
       continue;
     }
-    if (probe && shouldProbeForMate(rating, result)) {
+    // One extra look, the way the board does it: the single-line conversion
+    // search in a decided position, otherwise the shallow level's short probe.
+    const convert = convertSearchOptions(result);
+    const shallow = convert ? null : probe && shouldProbeForMate(rating, result) ? probe : null;
+    const extra = convert ?? shallow;
+    if (extra) {
       const started = Date.now();
       try {
-        const found = await search(fen, { ...probe });
+        const found = await search(fen, { ...extra });
         probeMs = Date.now() - started;
-        if (shortestMate(new Chess(fen), found)) result = toResult(found.candidates, elapsed);
+        // Keep both lists so the shorter mate wins even when the level's own
+        // search had already reported a longer one.
+        const converted = toResult(found.candidates, elapsed);
+        if (shortestMate(new Chess(fen), converted))
+          result = { ...result, candidates: [...found.candidates, ...result.candidates] };
       } catch {
         probeMs = Date.now() - started;
       }
