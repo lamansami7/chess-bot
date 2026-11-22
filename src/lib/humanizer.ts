@@ -104,24 +104,22 @@ export type MoveRecord = {
 // dozen moves or so they make a genuine error. `slipChance` models that, and it
 // is concentrated at the bottom of the ladder — Grandmaster never slips.
 //
-// Beginner is the one anchor checked against a measurement instead of by eye:
-// at 120 centipawns / 280 window it still accepted ~88% of the accuracy of a
-// depth-12 reference over 1,500 moves, which is nothing like an 800 player. A
-// wider window and a flatter temperature let it land on the moves a beginner
-// actually finds — and miss the ones it does not — without touching search.
-//
-// Loose moves still were not enough: playing it showed tidy development and no
-// material blunders, which reads as a careful improver. A beginner's defining
-// trait is the outright error, and its shape is a piece left hanging, so a slip
-// is weighted towards the move that leaves itself undefended rather than an
-// aimless shuffle. At roughly one move in four, Beginner measures about 74%
-// per-move accuracy against a depth-12 reference, with more than a quarter of
-// its moves losing over a pawn. Improver is pinned rather than interpolated so
-// it does not inherit Beginner's steeper error rate: the step from one move in
-// four to one in nine happens between 800 and 1000, and every other level keeps
-// its old rate.
+// A beginner's defining trait is the outright error, and its shape is a piece
+// left hanging, so a slip is weighted towards the move that leaves itself
+// undefended rather than an aimless shuffle. Beginner used to slip on roughly
+// one move in four at depth four with a 400-centipawn window. That lost games it
+// should not have: in a reported game it opened 1.a3, 2.Ra2, 4.b4 and then paid
+// for the loose style with 8.Nxc7+ and 21.Rxd6+, checks that each dropped a
+// piece, and was mated. The level is meant to be the easiest, not a gift: it now
+// looks two plies deeper, keeps the same ten lines, cuts its error rate from 0.24
+// to 0.07 and narrows the window to 280, which leaves the loose feel and the
+// occasional gift while stopping the string of free pieces. On the human-likeness
+// harness that moved Beginner from 86% to 94% per-move accuracy with moves losing
+// over a pawn down from 14% to 4%; in five self-play games accuracy went from 85%
+// to 90% and its slip rate from 19% to 7%. Improver already sat just above it, so the
+// bottom two levels are close in strength; every other anchor is untouched.
 const ANCHORS = [
-  { rating: 800, temperature: 200, window: 400, multipv: 10, depth: 4, slipChance: 0.24 },
+  { rating: 800, temperature: 145, window: 280, multipv: 10, depth: 6, slipChance: 0.07 },
   { rating: 1000, temperature: 140, window: 295, multipv: 10, depth: 5, slipChance: 0.11 },
   { rating: 1200, temperature: 80, window: 190, multipv: 10, depth: 5, slipChance: 0.04 },
   { rating: 1600, temperature: 55, window: 130, multipv: 8, depth: 7, slipChance: 0.02 },

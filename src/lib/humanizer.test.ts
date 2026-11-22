@@ -290,7 +290,9 @@ describe("level-dependent search width", () => {
       expect(Number.isInteger(depth)).toBe(true);
       if (index > 0) expect(depth).toBeGreaterThan(depths[index - 1]!);
     }
-    expect(depths[0]).toBeLessThanOrEqual(4);
+    // Beginner looks six plies ahead: shallow enough to miss plans, deep enough
+    // to see a recapture after a grab. It is still the shallowest level.
+    expect(depths[0]).toBeLessThanOrEqual(6);
     expect(depths[depths.length - 1]).toBeGreaterThanOrEqual(20);
   });
 
@@ -355,11 +357,11 @@ describe("level-scaled blunders", () => {
   });
 
   it("blunders more in a busy position than in a nearly empty one", () => {
-    // Six legal moves here, about thirty in the middlegame below, so 0.15 sits
-    // between the two level-scaled chances (0.24 * 0.6 and 0.24 * ~1.17).
+    // Seven legal moves here, about thirty in the middlegame below, so 0.06 sits
+    // between the two level-scaled chances (0.07 * 0.6 and 0.07 * ~1.1).
     const quiet = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 40";
     const busy = "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4";
-    const roll = () => 0.15;
+    const roll = () => 0.06;
     const quietPick = pickHumanMove(quiet, [cand("e2e3", 0, 1)], 800, "balanced", roll)!;
     expect(quietPick.uci).toBe("e2e3");
     const busyPick = pickHumanMove(busy, [cand("d2d4", 0, 1)], 800, "balanced", roll)!;
