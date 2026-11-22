@@ -149,7 +149,7 @@ describe("the search that finishes a won position", () => {
       movetime: 1200,
       multipv: 1,
     });
-    expect(convertSearchOptionsFor(BARE, empty)).toEqual({ depth: 48, movetime: 3200, multipv: 1 });
+    expect(convertSearchOptionsFor(BARE, empty)).toEqual({ depth: 72, movetime: 9000, multipv: 1 });
     // A mate score on a move that cannot be played here must not stop the look.
     const illegalMate: EngineResult = {
       ...result("d2d4"),
@@ -174,8 +174,8 @@ describe("the search that finishes a won position", () => {
 
   it("gives a bare endgame a longer proof", () => {
     expect(convertSearchOptionsFor(BARE, decidedBare(400))).toEqual({
-      depth: 48,
-      movetime: 3200,
+      depth: 72,
+      movetime: 9000,
       multipv: 1,
     });
     expect(convertSearchOptionsFor(BARE, decidedBare(null, 10))).not.toBeNull();

@@ -95,14 +95,16 @@ export const MATE_CONVERT = { depth: 32, movetime: 1200 } as const;
  * A bare endgame gets a longer proof.
  *
  * A king and queen against a lone king is a forced mate in at most ten moves,
- * but proving the exact shortest line needs depth that a 1.2 s search does not
- * always reach: measured on the mate ladder, Master and Grandmaster each missed
- * a bare king-and-queen position and played on with the mate still in hand. Few
- * pieces means few legal moves, so the extra time buys depth rather than width,
- * and it is only ever spent in a decided position with at most three pieces
- * besides the kings.
+ * but proving the exact shortest line needs depth that the ordinary search does
+ * not reach. Measured on the mate ladder, the 1.2 s search missed two of the
+ * bare king-and-queen conversions at Master and one at Grandmaster; 3.2 s still
+ * missed two and one; 9 s proves every one of them at both levels (14/14
+ * positions each). Few pieces means few legal moves, so the extra time buys
+ * depth rather than width, and it is only ever spent in a decided position with
+ * at most three pieces besides the kings — the last few moves of a game that is
+ * already won.
  */
-export const MATE_CONVERT_BARE = { depth: 48, movetime: 3200 } as const;
+export const MATE_CONVERT_BARE = { depth: 72, movetime: 9000 } as const;
 /** Pieces besides the kings at which the longer proof is worth its time. */
 export const MATE_CONVERT_BARE_PIECES = 3;
 
