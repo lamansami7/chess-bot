@@ -41,6 +41,56 @@ export function mateProbeOptions(
     : null;
 }
 
+/**
+ * Advantage, in centipawns, from which a second look for a mate is worth its
+ * time. Below it the position is not decided and the probe cannot change the
+ * move, which is what most positions in a real game are.
+ */
+export const MATE_PROBE_MIN_CP = 150;
+
+/**
+ * Whether to spend the short probe on this position.
+ *
+ * The probe used to run before the level's own search on every move, so every
+ * move at seven of the eight levels paid its whole 250 ms budget even in a
+ * completely quiet position — that was the delay a real game felt. It now runs
+ * after that search, and only where a mate could still change the move: no mate
+ * in the level's own candidate list, and the search saying the side to move is
+ * clearly better. A level whose own search is already deeper than the probe
+ * never probes at all.
+ */
+export function shouldProbeForMate(rating: number, result: EngineResult): boolean {
+  if (!mateProbeOptions(rating)) return false;
+  if (result.candidates.some((candidate) => candidate.mate !== null)) return false;
+  const best = result.candidates[0];
+  // An empty or unscored list is the one case where a second look is the only
+  // information there is.
+  if (!best || best.scoreCp === null) return true;
+  return best.scoreCp >= MATE_PROBE_MIN_CP;
+}
+
+/**
+ * A won endgame is converted, not styled.
+ *
+ * With few pieces left and a large advantage the level's spread of acceptable
+ * moves stops meaning anything: the loss window admits almost every legal move,
+ * so a weak level can shuffle a won ending for thirty moves instead of finishing
+ * it. Where the position is already decided the engine's own move is played at
+ * every level — the same rule as mate, applied one move earlier.
+ */
+export const CONVERSION_CP = 250;
+export const CONVERSION_PIECES = 8;
+
+/** Few pieces on the board and a clear advantage: play the engine's move. */
+export function isConversionEndgame(fen: string, result: EngineResult): boolean {
+  const board = fen.split(" ")[0] ?? "";
+  let pieces = 0;
+  for (const square of board) if (/[pnbrq]/i.test(square)) pieces += 1;
+  if (pieces > CONVERSION_PIECES) return false;
+  const score = result.candidates[0]?.scoreCp ?? null;
+  return score !== null && score >= CONVERSION_CP;
+}
+
 /** Use Stockfish's final decision, not a provisional info line from an earlier iteration. */
 export function selectEngineMove(
   game: Chess,
@@ -59,6 +109,9 @@ export function selectEngineMove(
   const mate = shortestMate(game, result);
   if (mate) return mate.uci;
   if (maximum && finalMove) return finalMove;
+  // A decided endgame is finished with the engine's own move: the level's
+  // variety is exactly what lets a won ending run on for move after move.
+  if (isConversionEndgame(game.fen(), result)) return finalMove ?? candidates[0]?.uci ?? null;
   // The human tells (recaptures, no shuffling) need the recent move list.
   const history = game.history({ verbose: true }).map((move) => ({
     from: move.from,
