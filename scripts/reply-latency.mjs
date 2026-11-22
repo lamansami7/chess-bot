@@ -1,13 +1,14 @@
 // How long a real reply takes, with the mate probe before and after the search.
 //
 // Per move the board runs: the level's own search (its depth and MultiPV, 750 ms
-// cap), then — below Expert — a short mate probe, and the presentation pause the
+// cap), then one extra search in a decided position — the single-line conversion
+// search, or below Expert the short mate probe — and the presentation pause the
 // player actually sees, which starts with the search and overlaps it. The probe
-// used to run *first* on every single move, so
-// seven of the eight levels paid its full 250 ms budget even in quiet positions.
-// It now runs after the search, and only where that search found no mate and says
-// the position is decided. This replays both orders on the same positions at
-// every level, on the same engine build the browser loads.
+// used to run *first* on every single move, so seven of the eight levels paid its
+// full 250 ms budget even in quiet positions. It now runs after the search, and
+// only where that search found no mate and says the position is decided. This
+// replays both orders on the same positions at every level, on the same engine
+// build the browser loads.
 //
 // Positions are taken from a Stockfish self-play game (plies 16–32, i.e. the
 // middle game a player spends most moves in) plus two decided endgames.
@@ -26,6 +27,7 @@ import { fileURLToPath } from "node:url";
 import { Chess } from "chess.js";
 import { ratingParams } from "../src/lib/humanizer.ts";
 import {
+  convertSearchOptions,
   mateProbeOptions,
   selectEngineMove,
   shortestMate,
@@ -210,16 +212,24 @@ const reply = async (rating, fen, order) => {
     searchMs = found.elapsed;
     result = toResult(found.candidates, found.elapsed);
   }
-  if (order === "new" && probe && shouldProbeForMate(rating, result)) {
-    probed = true;
-    const started = Date.now();
-    try {
-      const found = await search(fen, { ...probe });
-      if (shortestMate(new Chess(fen), found)) result = toResult(found.candidates, 0);
-    } catch {
-      /* measured either way */
+  if (order === "new") {
+    // One extra search the way the board runs it: the single-line conversion
+    // search in a decided position, otherwise the shallow level's short probe.
+    const convert = convertSearchOptions(result);
+    const extra = convert ?? (probe && shouldProbeForMate(rating, result) ? probe : null);
+    if (extra) {
+      probed = true;
+      const started = Date.now();
+      try {
+        const found = await search(fen, { ...extra });
+        const converted = toResult(found.candidates, 0);
+        if (shortestMate(new Chess(fen), converted))
+          result = { ...result, candidates: [...found.candidates, ...result.candidates] };
+      } catch {
+        /* measured either way */
+      }
+      probeMs = Date.now() - started;
     }
-    probeMs = Date.now() - started;
   }
 
   const move = selectEngineMove(new Chess(fen), result, false, rating, "balanced");
