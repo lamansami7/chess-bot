@@ -16,8 +16,10 @@ import {
   Zap,
 } from "lucide-react";
 import {
+  convertSearchOptions,
   mateProbeOptions,
   selectEngineMove,
+  shorterMate,
   shortestMate,
   shouldProbeForMate,
 } from "@/lib/move-policy";
@@ -50,8 +52,7 @@ export const Route = createFileRoute("/")({
       { property: "og:title", content: "Move Coach — Find your next brilliant move" },
       {
         property: "og:description",
-        content:
-          "Explore eight human-style playing levels for practice and analysis.",
+        content: "Explore eight human-style playing levels for practice and analysis.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -195,14 +196,24 @@ function Index() {
       const predicted = prediction ? await withinDeadline(prediction, MAIA_GRACE_MS) : undefined;
       if (cancelled) return;
       const probabilities = predicted?.length ? predicted : undefined;
-      // A shallow level's own search can be a few plies short of a mate it should
-      // finish. One short extra look covers that, but only where this search left
-      // a mate possible: no mate in its list and the position decided.
-      const probe = mateProbeOptions(rating);
-      if (probe && shouldProbeForMate(rating, result)) {
-        const found = await eng.analyze(fen, { ...probe, position }).catch(() => null);
+      // No level leaves a win on the board. A decided position gets one extra
+      // search built for proving mate in the fewest moves — a single line with
+      // its whole budget in depth, because width is what stopped the level's own
+      // search from seeing the shorter conversion. Anything less than decided
+      // falls back to the shallow levels' short probe, and nothing runs at all in
+      // an ordinary position.
+      const convert = convertSearchOptions(result);
+      const probe = convert ? null : mateProbeOptions(rating);
+      const mateSearch = convert ?? (probe && shouldProbeForMate(rating, result) ? probe : null);
+      if (mateSearch) {
+        const found = await eng.analyze(fen, { ...mateSearch, position }).catch(() => null);
         if (cancelled) return;
-        const mate = found ? shortestMate(game, found) : null;
+        // The extra search may only ever improve the answer: when the level's own
+        // search already reported a mate, the shorter of the two is played.
+        const mate = shorterMate(
+          shortestMate(game, result),
+          found ? shortestMate(game, found) : null,
+        );
         if (mate) {
           setThinking(false);
           autoPlay(mate.uci);
@@ -404,12 +415,13 @@ function Index() {
               </p>
             </fieldset>
             <p className="field-note">
-              Moves are played automatically after a short pause that varies by position — a quick recapture, longer when the position is sharp.
-              After five moves per side, Maia-2 adds a human-game-trained preference. The first use
-              downloads a 43 MB model from dxg7.github.io, plus a browser runtime; it runs on your
-              device. If unavailable, the built-in heuristic is used instead. Maia's rating input
-              groups all levels below 1100 together and all levels 2000 and above together; the
-              engine settings still vary by level.
+              Moves are played automatically after a short pause that varies by position — a quick
+              recapture, longer when the position is sharp. After five moves per side, Maia-2 adds a
+              human-game-trained preference. The first use downloads a 43 MB model from
+              dxg7.github.io, plus a browser runtime; it runs on your device. If unavailable, the
+              built-in heuristic is used instead. Maia's rating input groups all levels below 1100
+              together and all levels 2000 and above together; the engine settings still vary by
+              level.
             </p>
             <button
               className="btn-primary start-button"
@@ -551,9 +563,7 @@ function Index() {
         </div>
         <p className="sr-only" role="status">
           {status}
-          {lastMove
-            ? ` · ${lastMove.color === mySide ? "Bot" : "You"} played ${lastMove.san}`
-            : ""}
+          {lastMove ? ` · ${lastMove.color === mySide ? "Bot" : "You"} played ${lastMove.san}` : ""}
         </p>
         {maiaStatus !== "idle" && (
           <p role="status" className="focus-model-status">
