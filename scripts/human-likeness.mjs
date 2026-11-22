@@ -16,8 +16,10 @@
 // and p equal to the ceiling (the mean probability of Maia's own top move), and
 // a uniformly random legal move would have p ≈ 1/legal. Both are printed.
 //
-// Maia influences selection from the first move, exactly as in the app: lightly
-// while the opening runs, heavily once the middlegame starts.
+// Maia influences selection from the first move, exactly as in the app, at the
+// shipped weight, and a move it prefers that the level's own search never listed
+// is verified with the same short search the board runs before it joins the
+// candidates. The trailing `rescued` count is how many moves came in that way.
 //
 // The model is the pinned Maia-2 blitz conversion; its bytes are verified here,
 // so these numbers can only come from that model. It is not an Elo estimate and
@@ -36,7 +38,7 @@ import { Chess } from "chess.js";
 import * as ort from "onnxruntime-web";
 import { createMaia } from "@indiefoundry/maia2-onnx";
 import { ratingParams } from "../src/lib/humanizer.ts";
-import { selectEngineMove } from "../src/lib/move-policy.ts";
+import { rescuedCandidate, selectEngineMove } from "../src/lib/move-policy.ts";
 
 const MODEL_SHA256 = "fdfa2a8d52d88b73373074cd9124f1c1e244e6d8ff4175f2400ca532ecca9e13";
 const modelPath = process.argv[2];
@@ -271,6 +273,7 @@ for (const rating of LEVELS) {
   let mistakes = 0;
   let engineTop1 = 0;
   let engineProb = 0;
+  let rescuedMoves = 0;
   let ceiling = 0;
   // How often Maia's most likely human move was even available to the selector.
   let reachable = 0;
@@ -290,7 +293,31 @@ for (const rating of LEVELS) {
       };
       // The app consults Maia on every move; the selector sets the weight.
       const probabilities = sample.human.sorted.map(({ uci, p }) => ({ uci, p }));
-      const uci = selectEngineMove(game, result, false, rating, "balanced", probabilities);
+      // A model preference the level's narrow search never listed gets one
+      // short search of its own, exactly as the board does, and joins the
+      // candidates only if it lands inside the level's loss window.
+      let considered = result;
+      const rescued = await rescuedCandidate(game, result, probabilities, rating, async (uci) => {
+        const child = new Chess(sample.fen);
+        try {
+          child.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || "q" });
+        } catch {
+          return null;
+        }
+        if (child.isCheckmate()) return 20000;
+        const [line] = await search(child.fen(), {
+          multipv: 1,
+          depth: params.depth,
+          movetime: 200,
+        });
+        if (!line || line.mate !== null || line.scoreCp === null) return null;
+        return -line.scoreCp;
+      });
+      if (rescued) {
+        rescuedMoves++;
+        considered = { ...result, candidates: [...result.candidates, rescued] };
+      }
+      const uci = selectEngineMove(game, considered, false, rating, "balanced", probabilities);
       if (!uci) continue;
       const score = await scorePlayed(sample.fen, uci, sample.reference);
       if (score === null) continue;
@@ -325,7 +352,8 @@ for (const rating of LEVELS) {
       ` ${pct(mistakes).padStart(7)} | ${pct(engineTop1)} ${((100 * engineProb) / n)
         .toFixed(1)
         .padStart(5)}%` +
-      ` | ${((100 * ceiling) / n).toFixed(1).padStart(14)}% reach ${pct(reachable)} · n=${n}`,
+      ` | ${((100 * ceiling) / n).toFixed(1).padStart(14)}% reach ${pct(reachable)} · n=${n}` +
+      ` · rescued ${rescuedMoves}`,
   );
 }
 
