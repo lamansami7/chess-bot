@@ -2,6 +2,7 @@ import { Chess } from "chess.js";
 import { describe, expect, it } from "vitest";
 import type { Candidate, EngineResult } from "./engine";
 import {
+  conversionMove,
   convertSearchOptions,
   isConversionEndgame,
   mateProbeOptions,
@@ -141,6 +142,19 @@ describe("the search that finishes a won position", () => {
 
   it("ignores a mate that is being delivered against it", () => {
     expect(convertSearchOptions(decided(null, -3))).toBeNull();
+  });
+
+  it("follows the deep search's own move once the position is decided", () => {
+    const game = new Chess("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+    const deep: EngineResult = { ...result("b1c3"), candidates: [] };
+    expect(conversionMove(game, deep)).toBe("b1c3");
+  });
+
+  it("never plays the deep search's move when it is illegal or absent", () => {
+    const game = new Chess("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+    expect(conversionMove(game, result("d1d8"))).toBeNull();
+    expect(conversionMove(game, null)).toBeNull();
+    expect(conversionMove(game, { ...result("d1h5"), bestMove: "" })).toBeNull();
   });
 
   it("keeps whichever mate is shorter", () => {

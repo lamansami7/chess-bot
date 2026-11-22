@@ -111,6 +111,23 @@ export function convertSearchOptions(
   return { ...MATE_CONVERT, multipv: 1 };
 }
 
+/**
+ * The move the conversion search itself chose, if it can be played.
+ *
+ * That search is the deepest look the bot takes: one line, its whole budget in
+ * depth, in a position it has already decided. Its first move is the plan the
+ * deepest line follows, so it is the move that finishes the position. It used to
+ * be read only for a mate distance, and a won position that did not yet have a
+ * forced mate fell back to the level's own deliberately loose candidate list —
+ * while the 1.2 s search that saw better was thrown away. Measured from a
+ * queen-up middlegame, Club needed 57 moves to finish it that way.
+ */
+export function conversionMove(game: Chess, result: EngineResult | null): string | null {
+  if (!result) return null;
+  const legal = new Set(game.moves({ verbose: true }).map((move) => move.lan));
+  return legal.has(result.bestMove) ? result.bestMove : null;
+}
+
 /** The shorter of two mates, so a re-search can only improve on what was found. */
 export function shorterMate(a: Candidate | null, b: Candidate | null): Candidate | null {
   if (!a) return b;
