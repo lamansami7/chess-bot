@@ -301,7 +301,11 @@ describe("the model's move when the level's search never listed it", () => {
     const added = await rescuedCandidate(
       new Chess(start),
       search,
-      model([["g1f3", 0.4], ["e2e4", 0.3], ["d2d4", 0.1]]),
+      model([
+        ["g1f3", 0.4],
+        ["e2e4", 0.3],
+        ["d2d4", 0.1],
+      ]),
       800,
       async () => -400,
     );
@@ -312,7 +316,10 @@ describe("the model's move when the level's search never listed it", () => {
     const listed = await rescuedCandidate(
       new Chess(start),
       search,
-      model([["e2e4", 0.9], ["d2d4", 0.1]]),
+      model([
+        ["e2e4", 0.9],
+        ["d2d4", 0.1],
+      ]),
       800,
       async () => 30,
     );
@@ -349,7 +356,11 @@ describe("the model's move when the level's search never listed it", () => {
     const added = await rescuedCandidate(
       new Chess(start),
       search,
-      model([["g1f3", 0.4], ["e2e4", 0.3], ["d2d4", 0.1]]),
+      model([
+        ["g1f3", 0.4],
+        ["e2e4", 0.3],
+        ["d2d4", 0.1],
+      ]),
       800,
       async () => null,
     );
@@ -364,7 +375,11 @@ describe("the model's move when the level's search never listed it", () => {
     const added = await rescuedCandidate(
       new Chess(start),
       mating,
-      model([["g1f3", 0.4], ["e2e4", 0.3], ["d2d4", 0.1]]),
+      model([
+        ["g1f3", 0.4],
+        ["e2e4", 0.3],
+        ["d2d4", 0.1],
+      ]),
       800,
       async () => 30,
     );
