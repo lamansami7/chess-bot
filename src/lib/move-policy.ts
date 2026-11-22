@@ -70,6 +70,55 @@ export function shouldProbeForMate(rating: number, result: EngineResult): boolea
 }
 
 /**
+ * The search used to finish a won position in the fewest moves.
+ *
+ * A level's own search is deliberately narrow: Beginner asks for ten lines,
+ * Master and Grandmaster for five, all inside 750 ms. Proving a shorter mate
+ * needs depth far more than it needs width, so in a decided position the same
+ * engine is asked for a single line and given its whole budget in depth. That is
+ * what proves the shorter conversion in an endgame where the level's own search
+ * stops at a longer win. It only ever runs once the game is won, so it cannot
+ * change how a level plays an undecided position.
+ */
+export const MATE_CONVERT_MIN_CP = 300;
+/**
+ * A mate this long is worth re-searching. A level's own wide search is what
+ * reports it, and a wide search reports the first mate it happens to prove
+ * rather than the shortest one: measured here, Beginner's four-ply search
+ * announced mate in ten where the shortest is nine, and Grandmaster announced
+ * mate in thirteen in the same position. A short mate (four or less) is left
+ * alone, because re-proving it would cost a search for no shorter answer.
+ */
+export const MATE_CONVERT_MIN_MATE = 5;
+export const MATE_CONVERT = { depth: 32, movetime: 1200 } as const;
+
+/** Longest a level may report before it is re-searched for a shorter mate. */
+function reportedMate(result: EngineResult): number | null {
+  const mates = result.candidates
+    .filter((candidate) => candidate.mate !== null && candidate.mate > 0)
+    .map((candidate) => candidate.mate!);
+  return mates.length ? Math.min(...mates) : null;
+}
+
+/** One-line search for the shortest mate in a decided position, if worth running. */
+export function convertSearchOptions(
+  result: EngineResult,
+): { depth: number; movetime: number; multipv: number } | null {
+  const mate = reportedMate(result);
+  if (mate !== null) return mate >= MATE_CONVERT_MIN_MATE ? { ...MATE_CONVERT, multipv: 1 } : null;
+  const score = result.candidates[0]?.scoreCp ?? null;
+  if (score === null || score < MATE_CONVERT_MIN_CP) return null;
+  return { ...MATE_CONVERT, multipv: 1 };
+}
+
+/** The shorter of two mates, so a re-search can only improve on what was found. */
+export function shorterMate(a: Candidate | null, b: Candidate | null): Candidate | null {
+  if (!a) return b;
+  if (!b) return a;
+  return b.mate! < a.mate! ? b : a;
+}
+
+/**
  * A won endgame is converted, not styled.
  *
  * With few pieces left and a large advantage the level's spread of acceptable

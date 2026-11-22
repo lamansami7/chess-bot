@@ -1,10 +1,12 @@
 import { Chess } from "chess.js";
 import { describe, expect, it } from "vitest";
-import type { EngineResult } from "./engine";
+import type { Candidate, EngineResult } from "./engine";
 import {
+  convertSearchOptions,
   isConversionEndgame,
   mateProbeOptions,
   selectEngineMove,
+  shorterMate,
   shouldProbeForMate,
 } from "./move-policy";
 
@@ -112,6 +114,49 @@ describe("when the extra mate look is worth its time", () => {
 
   it("looks when the level's search returned nothing to score", () => {
     expect(shouldProbeForMate(1200, { ...result("d2d4"), candidates: [] })).toBe(true);
+  });
+});
+
+describe("the search that finishes a won position", () => {
+  const decided = (scoreCp: number | null, mate: number | null = null): EngineResult => ({
+    ...result("d2d4"),
+    candidates: [{ uci: "d2d4", pv: ["d2d4"], scoreCp, mate, depth: 10, multipv: 1 }],
+  });
+
+  it("asks for one line and open depth once the game is won", () => {
+    expect(convertSearchOptions(decided(400))).toEqual({ depth: 32, movetime: 1200, multipv: 1 });
+    expect(convertSearchOptions(decided(300))).not.toBeNull();
+  });
+
+  it("leaves an undecided position to the level's own play", () => {
+    expect(convertSearchOptions(decided(299))).toBeNull();
+    expect(convertSearchOptions(decided(null))).toBeNull();
+  });
+
+  it("re-searches a mate the level reported as long, but not a short one", () => {
+    expect(convertSearchOptions(decided(null, 10))).not.toBeNull();
+    expect(convertSearchOptions(decided(null, 5))).not.toBeNull();
+    expect(convertSearchOptions(decided(null, 4))).toBeNull();
+  });
+
+  it("ignores a mate that is being delivered against it", () => {
+    expect(convertSearchOptions(decided(null, -3))).toBeNull();
+  });
+
+  it("keeps whichever mate is shorter", () => {
+    const found = (mate: number): Candidate => ({
+      uci: "a1a8",
+      pv: ["a1a8"],
+      scoreCp: null,
+      mate,
+      depth: 20,
+      multipv: 1,
+    });
+    expect(shorterMate(found(9), found(13))).toEqual(found(9));
+    expect(shorterMate(found(13), found(9))).toEqual(found(9));
+    expect(shorterMate(null, found(5))).toEqual(found(5));
+    expect(shorterMate(found(5), null)).toEqual(found(5));
+    expect(shorterMate(null, null)).toBeNull();
   });
 });
 

@@ -12,24 +12,29 @@
 //   MD_LEVELS=800,1000 MD_OUT=../artifacts/mate-depth.json bun scripts/mate-depth.mjs
 //
 // Measured 2026-11-22, cold hash per level and per position, 14 ladder positions
-// (mates in 1, 2, 3, 4, 5 and long conversions of 9 to 12):
+// (mates in 1, 2, 3, 4, 5 and long conversions of 9 to 12). The left column is
+// each level's own search alone, the right column the shipped path with the
+// single-line conversion search:
 //
-//   800 Beginner       deepest mate proved  2   (mated 6/14)
-//   1000 Improver      deepest mate proved  2   (mated 6/14)
-//   1200 Club          deepest mate proved  2   (mated 6/14)
-//   1400 Skilled       deepest mate proved  2   (mated 6/14)
-//   1600 Advanced      deepest mate proved  2   (mated 6/14)
-//   2000 Expert        deepest mate proved  6   (mated 8/14; on the mate-in-four
-//                                              position it found a six-move win
-//                                              and missed the four-move one)
-//   2400 Master        deepest mate proved  5   (mated 9/14)
-//   2800 Grandmaster   deepest mate proved  5   (mated 9/14)
+//   Level             deepest mate proved      positions mated
+//                     before   after           before   after
+//   800 Beginner         2      10              6/14    13/14
+//   1000 Improver        2      10              6/14    14/14
+//   1200 Club            2      10              6/14    14/14
+//   1400 Skilled         2      18              6/14    14/14
+//   1600 Advanced        2      10              6/14    14/14
+//   2000 Expert          6      10              8/14    14/14
+//   2400 Master          5      12              9/14    12/14
+//   2800 Grandmaster     5      14              9/14    13/14
 //
-// No level proved any of the 9-12 move conversions within its own budget, and
-// only Master and Grandmaster proved mates in three, four and five. Every level
-// did play mate in one and mate in two at once. Warm-hash runs (no ucinewgame)
-// make the shallow levels look much deeper than they are on a fresh page, which
-// is why the reset above matters.
+// Before the conversion search no level proved any of the 9-12 move conversions
+// within its own budget. Two misses survive at the top: a bare king and queen
+// against a lone king, where proving the exact shortest line needs more than the
+// 1.2 s the search is given here. The two "mate in 12" labels are reference
+// artifacts - no king-and-queen mate takes more than ten moves - so a level that
+// reports nine on one of those positions is right and the label is wrong.
+// Warm-hash runs (no ucinewgame) make the shallow levels look much deeper than
+// they are on a fresh page, which is why the reset above matters.
 import { spawn } from "node:child_process";
 import { copyFile, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -37,7 +42,13 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Chess } from "chess.js";
 import { ratingParams } from "../src/lib/humanizer.ts";
-import { mateProbeOptions, selectEngineMove, shortestMate } from "../src/lib/move-policy.ts";
+import {
+  convertSearchOptions,
+  mateProbeOptions,
+  selectEngineMove,
+  shortestMate,
+  shouldProbeForMate,
+} from "../src/lib/move-policy.ts";
 
 const FAST_MOVE_MS = 750; // must match src/routes/index.tsx
 // A depth-limited search reports the first mate distance it can prove, which
@@ -212,27 +223,43 @@ for (const rating of LEVELS) {
     engine.stdin.write("ucinewgame\nisready\n");
     await guarded(waitFor("readyok"));
     const fen = position.fen;
-    let candidates = null;
-    let reported = null;
-    let source = "level search";
     const mateOf = (list) => shortestMate(new Chess(fen), { candidates: list })?.mate ?? null;
-    const probe = mateProbeOptions(rating);
-    if (probe) {
-      const found = await search(fen, { ...probe });
-      const distance = mateOf(found);
-      if (distance !== null) {
-        candidates = found;
-        reported = distance;
-        source = "mate probe";
-      }
-    }
-    if (!candidates) {
-      candidates = await search(fen, {
-        multipv: params.multipv,
+    // Mirrors the board: the level's own search first, then one extra look in a
+    // decided position — the single-line conversion search, or the shallow
+    // level's short probe when the position is not decided yet.
+    let candidates = await search(fen, {
+      multipv: params.multipv,
+      depth: params.depth,
+      movetime: FAST_MOVE_MS,
+    });
+    let reported = mateOf(candidates);
+    let source = reported !== null ? "level search" : "none";
+    if (reported === null) {
+      const asResult = () => ({
+        bestMove: candidates[0]?.uci ?? "",
+        scoreText: "",
+        pv: candidates[0]?.pv ?? [],
+        candidates,
         depth: params.depth,
-        movetime: FAST_MOVE_MS,
+        nodes: 0,
+        nps: 0,
+        elapsedMs: 0,
       });
-      reported = mateOf(candidates);
+      const convert = convertSearchOptions(asResult());
+      const shallowProbe = convert ? null : mateProbeOptions(rating);
+      const extra =
+        convert ?? (shallowProbe && shouldProbeForMate(rating, asResult()) ? shallowProbe : null);
+      if (extra) {
+        const found = await search(fen, { ...extra });
+        // Both lists are kept, so a shorter mate from either search wins.
+        const merged = [...found, ...candidates];
+        const distance = mateOf(merged);
+        if (distance !== null) {
+          candidates = merged;
+          reported = distance;
+          source = convert ? "conversion search" : "mate probe";
+        }
+      }
     }
     const result = {
       bestMove: candidates[0]?.uci ?? "",
