@@ -7,6 +7,7 @@ import {
   convertSearchOptionsFor,
   isConversionEndgame,
   mateProbeOptions,
+  rescuedCandidate,
   selectEngineMove,
   shorterMate,
   shouldProbeForMate,
@@ -266,5 +267,107 @@ describe("converting a won endgame", () => {
     expect(
       isConversionEndgame("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", engineMove),
     ).toBe(false);
+  });
+});
+
+describe("the model's move when the level's search never listed it", () => {
+  const start = new Chess().fen();
+  const search = result("e2e4");
+  search.candidates = [
+    { uci: "e2e4", pv: ["e2e4"], scoreCp: 30, mate: null, depth: 6, multipv: 1 },
+    { uci: "d2d4", pv: ["d2d4"], scoreCp: 20, mate: null, depth: 6, multipv: 2 },
+  ];
+  const model = (picks: [string, number][]) => picks.map(([uci, p]) => ({ uci, p }));
+
+  it("adds the model's top move with the score the search gave it", async () => {
+    const added = await rescuedCandidate(
+      new Chess(start),
+      search,
+      model([
+        ["g1f3", 0.4],
+        ["e2e4", 0.3],
+        ["d2d4", 0.1],
+      ]),
+      800,
+      async () => 20,
+    );
+    expect(added?.uci).toBe("g1f3");
+    expect(added?.scoreCp).toBe(20);
+    expect(added?.mate).toBeNull();
+  });
+
+  it("refuses a move outside the level's own loss window", async () => {
+    // 30 cp best against -400 for the rescued move: refused at 800 (window 280).
+    const added = await rescuedCandidate(
+      new Chess(start),
+      search,
+      model([["g1f3", 0.4], ["e2e4", 0.3], ["d2d4", 0.1]]),
+      800,
+      async () => -400,
+    );
+    expect(added).toBeNull();
+  });
+
+  it("says nothing when the model's pick is already a candidate, or barely rated", async () => {
+    const listed = await rescuedCandidate(
+      new Chess(start),
+      search,
+      model([["e2e4", 0.9], ["d2d4", 0.1]]),
+      800,
+      async () => 30,
+    );
+    expect(listed).toBeNull();
+    const faint = await rescuedCandidate(
+      new Chess(start),
+      search,
+      model([
+        ["g1f3", 0.01],
+        ["b1c3", 0.02],
+        ["e2e4", 0.3],
+        ["d2d4", 0.1],
+      ]),
+      800,
+      async () => 30,
+    );
+    expect(faint).toBeNull();
+  });
+
+  it("ignores a prediction that never scored the level's own candidates", async () => {
+    // A model that only rated one move says nothing about the others, so it
+    // cannot be the reason to play a move the search never listed.
+    const added = await rescuedCandidate(
+      new Chess(start),
+      search,
+      model([["g1f3", 1]]),
+      800,
+      async () => 30,
+    );
+    expect(added).toBeNull();
+  });
+
+  it("plays nothing when the extra search cannot score the move", async () => {
+    const added = await rescuedCandidate(
+      new Chess(start),
+      search,
+      model([["g1f3", 0.4], ["e2e4", 0.3], ["d2d4", 0.1]]),
+      800,
+      async () => null,
+    );
+    expect(added).toBeNull();
+  });
+
+  it("stays out of a position where the search already has a mate", async () => {
+    const mating = result("e2e4");
+    mating.candidates = [
+      { uci: "e2e4", pv: ["e2e4"], scoreCp: null, mate: 2, depth: 6, multipv: 1 },
+    ];
+    const added = await rescuedCandidate(
+      new Chess(start),
+      mating,
+      model([["g1f3", 0.4], ["e2e4", 0.3], ["d2d4", 0.1]]),
+      800,
+      async () => 30,
+    );
+    expect(added).toBeNull();
   });
 });
