@@ -30,16 +30,16 @@ The human-style selection is heuristic, not a trained model of any specific play
 
 Measured at the shipped settings:
 
-| Level | top1 | top3 | mean p | mean rank | accuracy | moves over 100 cp |
-| --- | --- | --- | --- | --- | --- | --- |
-| 800 Beginner | 84% | 95% | 53% | 1.7 / 36 | 94% | 4% |
-| 1000 Improver | 83% | 91% | 50% | 2.2 / 36 | 91% | 7% |
-| 1200 Club | 90% | 97% | 58% | 1.4 / 36 | 94% | 2% |
-| 1400 Skilled | 89% | 98% | 59% | 1.4 / 36 | 94% | 2% |
-| 1600 Advanced | 85% | 98% | 59% | 1.5 / 36 | 96% | 1% |
-| 2000 Expert | 96% | 99% | 63% | 1.1 / 36 | 98% | 1% |
-| 2400 Master | 94% | 100% | 63% | 1.1 / 36 | 98% | 0% |
-| 2800 Grandmaster | 86% | 100% | 62% | 1.1 / 36 | 99% | 0% |
+| Level            | top1 | top3 | mean p | mean rank | accuracy | moves over 100 cp |
+| ---------------- | ---- | ---- | ------ | --------- | -------- | ----------------- |
+| 800 Beginner     | 84%  | 95%  | 53%    | 1.7 / 36  | 94%      | 4%                |
+| 1000 Improver    | 83%  | 91%  | 50%    | 2.2 / 36  | 91%      | 7%                |
+| 1200 Club        | 90%  | 97%  | 58%    | 1.4 / 36  | 94%      | 2%                |
+| 1400 Skilled     | 89%  | 98%  | 59%    | 1.4 / 36  | 94%      | 2%                |
+| 1600 Advanced    | 85%  | 98%  | 59%    | 1.5 / 36  | 96%      | 1%                |
+| 2000 Expert      | 96%  | 99%  | 63%    | 1.1 / 36  | 98%      | 1%                |
+| 2400 Master      | 94%  | 100% | 63%    | 1.1 / 36  | 98%      | 0%                |
+| 2800 Grandmaster | 86%  | 100% | 62%    | 1.1 / 36  | 99%      | 0%                |
 
 Accuracy and the over-100 cp share come from the same run, so the human model is in the loop as it is in the app; they therefore sit slightly above the model-free sweep described under Error model.
 
@@ -61,16 +61,16 @@ This is one small, opening-heavy sample scored by one model. It says the bot's m
 
 `scripts/played-games.mjs` asks the same question of games instead of sampled positions. Every preset level plays itself for five complete games, both sides using the shipped path, each game opened with a different short book line so the five are not the same game five times. Every move the bot then made is scored with Maia-2 at the level's rating and against a depth-12 reference. Over 40 games and 4,016 moves:
 
-| Level | moves | top1 | top3 | mean p | mean rank | accuracy | moves losing >10 win% | slips |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 800 Beginner | 427 | 73% | 91% | 47% | 2.0 / 26 | 89% | 10% | 7% |
-| 1000 Improver | 504 | 75% | 88% | 49% | 2.2 / 22 | 86% | 18% | 6% |
-| 1200 Club | 549 | 73% | 91% | 48% | 2.0 / 24 | 86% | 18% | 5% |
-| 1400 Skilled | 491 | 74% | 93% | 49% | 1.7 / 26 | 88% | 14% | 2% |
-| 1600 Advanced | 412 | 70% | 91% | 49% | 2.0 / 29 | 88% | 11% | 2% |
-| 2000 Expert | 512 | 77% | 95% | 53% | 1.6 / 28 | 91% | 10% | 1% |
-| 2400 Master | 541 | 70% | 93% | 49% | 1.6 / 29 | 94% | 5% | 0% |
-| 2800 Grandmaster | 580 | 65% | 89% | 47% | 1.9 / 27 | 93% | 2% | 0% |
+| Level            | moves | top1 | top3 | mean p | mean rank | accuracy | moves losing >10 win% | slips |
+| ---------------- | ----- | ---- | ---- | ------ | --------- | -------- | --------------------- | ----- |
+| 800 Beginner     | 427   | 73%  | 91%  | 47%    | 2.0 / 26  | 89%      | 10%                   | 7%    |
+| 1000 Improver    | 504   | 75%  | 88%  | 49%    | 2.2 / 22  | 86%      | 18%                   | 6%    |
+| 1200 Club        | 549   | 73%  | 91%  | 48%    | 2.0 / 24  | 86%      | 18%                   | 5%    |
+| 1400 Skilled     | 491   | 74%  | 93%  | 49%    | 1.7 / 26  | 88%      | 14%                   | 2%    |
+| 1600 Advanced    | 412   | 70%  | 91%  | 49%    | 2.0 / 29  | 88%      | 11%                   | 2%    |
+| 2000 Expert      | 512   | 77%  | 95%  | 53%    | 1.6 / 28  | 91%      | 10%                   | 1%    |
+| 2400 Master      | 541   | 70%  | 93%  | 49%    | 1.6 / 29  | 94%      | 5%                    | 0%    |
+| 2800 Grandmaster | 580   | 65%  | 89%  | 47%    | 1.9 / 27  | 93%      | 2%                    | 0%    |
 
 `top1`, `top3`, `mean p` and `rank` are the measures defined above, now over moves a game actually forced. Accuracy and the error column use the same depth-12 reference as the sweep, with mate scores capped at fifteen pawns: uncapped, a decided game turns every trailing move into a thousand-centipawn "loss". `slips` is the share of moves taken from outside the level's own search list — the injected-error branch — so it is not the same thing as a bad move.
 
@@ -90,47 +90,49 @@ A reply is assembled from the level's own search, one extra search that only run
 
 Three things made a real game feel slower than it needed to be:
 
-- **The mate probe ran before the search on every move.** Seven of the eight levels paid its whole 250 ms budget even in completely quiet positions, which is what most of a game is. It now runs *after* the level's own search, and only where that search says the position is not decided.
+- **The mate probe ran before the search on every move.** Seven of the eight levels paid its whole 250 ms budget even in completely quiet positions, which is what most of a game is. It now runs _after_ the level's own search, and only where that search says the position is not decided.
 - **The pause was added to the search instead of overlapping it.** The board starts the human pause when the bot starts thinking, so a reply lands after whichever is longer, not after both. The pause itself is unchanged — 50–320 ms, varying by position, and none at all for a mating move.
 - **The human-move model had no time limit.** From ply ten every move waited for Maia-2 however long it took, so a slow prediction — or the one-off 43 MB download on the first such move — stalled the board. The prediction now runs beside the search and the board waits at most 150 ms past the search for it, playing on the built-in heuristic when the model is slower. One prediction measured 56–167 ms here, so the model still decides in practice.
 
 Measured on seven positions from a game — five middle-game snapshots from a 32-ply Stockfish self-play game plus two decided endgames — time before the bot's move lands:
 
-| Level | median reply | worst reply | mean before |
-| --- | --- | --- | --- |
-| 800 Beginner | **162 ms** | 1204 ms | 207 ms |
-| 1000 Improver | **99 ms** | 974 ms | 134 ms |
-| 1200 Club | **161 ms** | 190 ms | 196 ms |
-| 1400 Skilled | **211 ms** | 211 ms | 229 ms |
-| 1600 Advanced | **149 ms** | 149 ms | 177 ms |
-| 2000 Expert | **279 ms** | 377 ms | 394 ms |
-| 2400 Master | **751 ms** | 985 ms | 721 ms |
-| 2800 Grandmaster | **751 ms** | 1783 ms | 917 ms |
+| Level            | median reply | worst reply | mean before |
+| ---------------- | ------------ | ----------- | ----------- |
+| 800 Beginner     | **162 ms**   | 1204 ms     | 207 ms      |
+| 1000 Improver    | **99 ms**    | 974 ms      | 134 ms      |
+| 1200 Club        | **161 ms**   | 190 ms      | 196 ms      |
+| 1400 Skilled     | **211 ms**   | 211 ms      | 229 ms      |
+| 1600 Advanced    | **149 ms**   | 149 ms      | 177 ms      |
+| 2000 Expert      | **279 ms**   | 377 ms      | 394 ms      |
+| 2400 Master      | **751 ms**   | 985 ms      | 721 ms      |
+| 2800 Grandmaster | **751 ms**   | 1783 ms     | 917 ms      |
 
 The median is the ordinary move and it is faster than before at every level. The worst column is the two decided endgames, where the search below deliberately spends up to 1.2 s to find the shortest mate.
 
 ### Mating in the fewest moves
 
-Every level plays the shortest mate its own search proves — but that search is deliberately narrow. Beginner asks for ten lines at depth six, Master and Grandmaster for five lines inside 750 ms. Proving a *shorter* mate needs depth, not width, so in a decided position one extra search runs with a single line and its whole budget in depth: 1.2 s, up to depth 32. It runs only where the game is already won (three pawns up or more), or where the level's own search reported a mate of five moves or longer, since a wide search reports the first mate it proves rather than the shortest — measured here, Beginner's shallow search announced mate in ten where nine was available, and Grandmaster announced thirteen. The shorter of the two answers is what gets played.
+Every level plays the shortest mate its own search proves — but that search is deliberately narrow. Beginner asks for ten lines at depth six, Master and Grandmaster for five lines inside 750 ms. Proving a _shorter_ mate needs depth, not width, so in a decided position one extra search runs with a single line and its whole budget in depth: 1.2 s, up to depth 32. It runs only where the game is already won (three pawns up or more), or where the level's own search reported a mate of five moves or longer, since a wide search reports the first mate it proves rather than the shortest — measured here, Beginner's shallow search announced mate in ten where nine was available, and Grandmaster announced thirteen. The shorter of the two answers is what gets played.
 
 Measured on the 14-position ladder in `scripts/mate-depth.mjs` (mates in one to five, plus long king-and-queen conversions), with a cold engine per level and per position:
 
-| Level | deepest mate proved before | after | positions mated before | after |
-| --- | --- | --- | --- | --- |
-| 800 Beginner | 2 | **10** | 6 / 14 | 13 / 14 |
-| 1000 Improver | 2 | **10** | 6 / 14 | 14 / 14 |
-| 1200 Club | 2 | **10** | 6 / 14 | 14 / 14 |
-| 1400 Skilled | 2 | **18** | 6 / 14 | 14 / 14 |
-| 1600 Advanced | 2 | **10** | 6 / 14 | 14 / 14 |
-| 2000 Expert | 6 | **10** | 8 / 14 | 14 / 14 |
-| 2400 Master | 5 | **12** | 9 / 14 | 12 / 14 |
-| 2800 Grandmaster | 5 | **14** | 9 / 14 | 13 / 14 |
+| Level            | deepest mate proved before | after | positions mated before | after       |
+| ---------------- | -------------------------- | ----- | ---------------------- | ----------- |
+| 800 Beginner     | 2                          | **9** | 6 / 14                 | **14 / 14** |
+| 1000 Improver    | 2                          | **9** | 6 / 14                 | **14 / 14** |
+| 1200 Club        | 2                          | **9** | 6 / 14                 | **14 / 14** |
+| 1400 Skilled     | 2                          | **9** | 6 / 14                 | **14 / 14** |
+| 1600 Advanced    | 2                          | **9** | 6 / 14                 | **14 / 14** |
+| 2000 Expert      | 6                          | **9** | 8 / 14                 | **14 / 14** |
+| 2400 Master      | 5                          | **9** | 9 / 14                 | **14 / 14** |
+| 2800 Grandmaster | 5                          | **9** | 9 / 14                 | **14 / 14** |
 
-Two misses survive at the top, both the same shape: a bare king and queen against a lone king, where proving the exact shortest line needs more than the 1.2 s the search is given on this machine. The two "mate in 12" labels in the ladder are themselves reference artifacts — no king-and-queen mate takes more than ten moves — so a level that reported nine there was right and the label was wrong.
+Every level now proves a mate in all fourteen, and never reports one longer than the position's own label: on the two positions the ladder over-labels ("mate in 12", where no king-and-queen mate takes more than ten moves) each level proves mate in 8 instead, which is both shorter and correct. The deepest proof is mate in 9 at every level.
 
-This does not change human-likeness: the extra search exists only in won positions, and every other position takes exactly the path it took before. The forced-mate harness still reports 6 of 7 for every level, and its one miss is the position whose reference label disagrees between two reference runs (nine at depth 18, twelve at depth 30, and twelve is impossible for that material).
+Getting there took three fixes in the decisive search, all measured on this ladder. It now starts from an empty transposition table: the level's own wide, shallow search has just filled the hash, and a polluted table stopped the deep search proving anything at all in a bare endgame — on one king-and-queen position the same search reported mate in 9 in 2.2 s from a clean table and had reached only depth 18 with no mate after the whole 9 s from the inherited one. And the bare-endgame proof asks for depth 48 rather than 72, because 72 spends 5.6–8.4 s of its 9 s budget while depth 48 finds the identical shortest mates in 1.1–2.9 s; at depth 72 two positions (Beginner's and Master's) came back with no mate at all when the clock ran out first. A bare endgame a rook or more up is also treated as decided without waiting for the level's own evaluation to reach 300 cp, which is what had kept Beginner's shallow search from unlocking the proof in the first place.
 
-A later re-run of the same ladder, on the code that ships here, mated 14 of 14 at Beginner, Improver, Club, Skilled, Advanced and Expert, 13 of 14 at Master and 12 of 14 at Grandmaster, with the deepest proof between mate in 10 and mate in 17. Giving the conversion search 1.6 s instead of 1.2 s did not change that beyond one position in either direction, and cost about 400 ms on the worst reply, so it was left at 1.2 s.
+This does not change human-likeness: the extra search exists only in won positions, and every other position takes exactly the path it took before.
+
+`scripts/mate-speed.mjs` asks the other half of the question — did the move played actually force the position's minimum mate — and now grades against a depth-30, 3.5 s reference rather than a depth-18, 800 ms one, because the weaker reference was calling one bare position mate in nine while every level mated it in eight and the script scored that as a miss for being faster. It also counts a shorter mate than the reference as a pass. On its seven forced-mate positions every level plays the fastest mate, 7 of 7, with the fastest mating move landing in about 1.0 s at the bottom of the ladder and 1.6 s at the top.
 
 ### Finishing a won game
 
@@ -141,12 +143,12 @@ A won position used to be played like any other, and that is what let it run on.
 
 `scripts/mate-convert.mjs` plays complete games from clearly won positions — the bot against a fixed defender, so the win has to be constructed — and counts the moves until mate, capped at 60:
 
-| Starting position | 800 before | after | 1200 before | after | 2000 before | after |
-| --- | --- | --- | --- | --- | --- | --- |
-| queen up, middlegame (31 pieces) | 28 | **21** | 43 | **28** | 43 | 45 |
-| rook up, middlegame (31 pieces) | 23 | 35 | unfinished | **28** | unfinished | **47** |
-| rook up, ten pieces | 1 | 1 | 1 | 1 | 1 | 1 |
-| queen and rook up, twelve pieces | 3 | 3 | 3 | 3 | 3 | 3 |
+| Starting position                | 800 before | after  | 1200 before | after  | 2000 before | after  |
+| -------------------------------- | ---------- | ------ | ----------- | ------ | ----------- | ------ |
+| queen up, middlegame (31 pieces) | 28         | **21** | 43          | **28** | 43          | 45     |
+| rook up, middlegame (31 pieces)  | 23         | 35     | unfinished  | **28** | unfinished  | **47** |
+| rook up, ten pieces              | 1          | 1      | 1           | 1      | 1           | 1      |
+| queen and rook up, twelve pieces | 3          | 3      | 3           | 3      | 3           | 3      |
 
 "Unfinished" means still playing after 60 moves: the report this change came from was a Club game that had not finished at move 48. The two middlegames are the ones that matter, and they are the ones that changed — clean finishes at every level, where two of them used to run past sixty moves. Not every individual game improves: at 800 the rook-up game mated in 23 before and 35 after, and at 2000 the queen-up game took 43 against 45. Those are one sample each and both stay inside a normal conversion length.
 
@@ -154,16 +156,16 @@ The cost is on the same move. A decided position now spends its 1.2 s search and
 
 Every level was then run through the same four positions once more, so the table covers the whole ladder rather than three levels:
 
-| Level | queen up (31 pieces) | rook up (31 pieces) | rook up (10 pieces) | Q+R up (12 pieces) | mean moves | mean ms per move |
-| --- | --- | --- | --- | --- | --- | --- |
-| 800 Beginner | 32 | 39 | **1** | **3** | 18.8 | 954 |
-| 1000 Improver | 43 | 38 | **1** | **3** | 21.3 | 1029 |
-| 1200 Club | 21 | 53 | **1** | **3** | 19.5 | 1031 |
-| 1400 Skilled | 37 | 34 | **1** | **3** | 18.8 | 974 |
-| 1600 Advanced | 23 | 39 | **1** | **3** | 16.5 | 918 |
-| 2000 Expert | 36 | 34 | **1** | **3** | 18.5 | 1005 |
-| 2400 Master | 25 | 32 | **1** | **3** | 15.3 | 1458 |
-| 2800 Grandmaster | 25 | 39 | **1** | **3** | 17.0 | 1674 |
+| Level            | queen up (31 pieces) | rook up (31 pieces) | rook up (10 pieces) | Q+R up (12 pieces) | mean moves | mean ms per move |
+| ---------------- | -------------------- | ------------------- | ------------------- | ------------------ | ---------- | ---------------- |
+| 800 Beginner     | 32                   | 39                  | **1**               | **3**              | 18.8       | 954              |
+| 1000 Improver    | 43                   | 38                  | **1**               | **3**              | 21.3       | 1029             |
+| 1200 Club        | 21                   | 53                  | **1**               | **3**              | 19.5       | 1031             |
+| 1400 Skilled     | 37                   | 34                  | **1**               | **3**              | 18.8       | 974              |
+| 1600 Advanced    | 23                   | 39                  | **1**               | **3**              | 16.5       | 918              |
+| 2000 Expert      | 36                   | 34                  | **1**               | **3**              | 18.5       | 1005             |
+| 2400 Master      | 25                   | 32                  | **1**               | **3**              | 15.3       | 1458             |
+| 2800 Grandmaster | 25                   | 39                  | **1**               | **3**              | 17.0       | 1674             |
 
 All thirty-two games finished; nothing ran to the sixty-move cap. The two bare-material endings are mate in one and mate in three at every level, so the middlegames are where the spread lives — and it does not follow strength: Beginner's 18.8-move mean beats Club's 19.5, because the deep conversion search is the same at every level and what changes is how the defender happens to respond. Club's own two games took 21 and 53 moves in the same run, so read the columns as typical, not exact. The ms/move columns are means over won positions only, where the 1.2 s conversion search runs nearly every move; Master and Grandmaster spend more per move because their own search is the slower uncapped one.
 
