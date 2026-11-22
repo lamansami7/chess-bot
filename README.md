@@ -130,13 +130,31 @@ This does not change human-likeness: the extra search exists only in won positio
 
 ### Finishing a won game
 
-A won endgame used to be played like any other position, and that is what let it run on. With few pieces left a level's loss window admits almost every legal move, so the same spread that makes Beginner weak in the middlegame makes it shuffle a decided ending for thirty moves. Once there are at most eight pieces besides the kings and the search says the side to move is 2.5 pawns or more better, the engine's own move is played at every level — the mate rule, applied one move earlier. A unit test covers the choice; its effect on game length has not been measured in played-out games, so treat that as untested.
+A won position used to be played like any other, and that is what let it run on. Two rules now stop that, and both only apply where the game is already decided:
 
-Both harnesses are re-runnable:
+- **A decided endgame plays the engine's move.** With at most eight pieces besides the kings and the side to move 2.5 pawns or more better, a level's loss window admits almost every legal move, so the same spread that makes Beginner weak in the middlegame makes it shuffle a decided ending for thirty moves.
+- **A decided position follows the extra search.** The single-line conversion search is the deepest look the bot takes, and its first move is the plan the deepest line follows. It used to be read only for a mate distance: when it proved no mate, the level fell back to its own loose candidate list and threw away the 1.2 s search that knew better.
+
+`scripts/mate-convert.mjs` plays complete games from clearly won positions — the bot against a fixed defender, so the win has to be constructed — and counts the moves until mate, capped at 60:
+
+| Starting position | 800 before | after | 1200 before | after | 2000 before | after |
+| --- | --- | --- | --- | --- | --- | --- |
+| queen up, middlegame (31 pieces) | 28 | **21** | 43 | **28** | 43 | 45 |
+| rook up, middlegame (31 pieces) | 23 | 35 | unfinished | **28** | unfinished | **47** |
+| rook up, ten pieces | 1 | 1 | 1 | 1 | 1 | 1 |
+| queen and rook up, twelve pieces | 3 | 3 | 3 | 3 | 3 | 3 |
+
+"Unfinished" means still playing after 60 moves: the report this change came from was a Club game that had not finished at move 48. The two middlegames are the ones that matter, and they are the ones that changed — clean finishes at every level, where two of them used to run past sixty moves. Not every individual game improves: at 800 the rook-up game mated in 23 before and 35 after, and at 2000 the queen-up game took 43 against 45. Those are one sample each and both stay inside a normal conversion length.
+
+The cost is on the same move. A decided position now spends its 1.2 s search and then plays it, where before it often spent the search and ignored it: measured across those games, Club's mean time per move in a won position went from 149–467 ms to about 1 s. Every position that is not decided keeps its ordinary reply — the level's search finishes in tens of milliseconds at the bottom of the ladder, plus a pause of at most 320 ms that overlaps it.
+
+All four harnesses are re-runnable:
 
 ```sh
 bun scripts/reply-latency.mjs
 bun scripts/mate-speed.mjs
+bun scripts/mate-convert.mjs
+MC_LEVELS=800,1200,2000 bun scripts/mate-convert.mjs
 ```
 
 ### Engine reliability
