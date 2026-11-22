@@ -15,9 +15,14 @@ import {
   Sparkles,
   Zap,
 } from "lucide-react";
-import { mateProbeOptions, selectEngineMove, shortestMate } from "@/lib/move-policy";
+import {
+  mateProbeOptions,
+  selectEngineMove,
+  shortestMate,
+  shouldProbeForMate,
+} from "@/lib/move-policy";
 import { RATING_PRESETS, ratingParams } from "@/lib/humanizer";
-import { humanThinkDelayMs } from "@/lib/think-time";
+import { humanThinkDelayMs, withinDeadline } from "@/lib/think-time";
 
 const pieceImgs = import.meta.glob("@/assets/pieces/*.png", {
   eager: true,
@@ -59,6 +64,9 @@ type Side = "w" | "b";
 // One low-latency search budget. The pause before the move appears is separate
 // and varies per position — see think-time.ts — so search strength is unchanged.
 const FAST_MOVE_MS = 750;
+// The human-move model runs beside the search; a move waits this long past the
+// search for it and is played on the heuristic when the model is slower.
+const MAIA_GRACE_MS = 150;
 
 function Index() {
   const [setupSide, setSetupSide] = useState<Side>("w");
@@ -126,26 +134,16 @@ function Index() {
       const eng = engineRef.current;
       if (!eng) return;
       setThinking(true);
+      const startedAt = Date.now();
       const played = game.history({ verbose: true });
       const position = {
         initialFen: played[0]?.before ?? fen,
         moves: played.map((move) => move.lan),
       };
-      // A shallow level's own search can miss a mate it is a few plies short of
-      // seeing, and it is the search that decides how weak the level is. One
-      // short fixed look for a forced mate therefore runs first: if there is
-      // one, every level plays the fastest mate at once instead of playing on.
-      const probe = mateProbeOptions(rating);
-      if (probe) {
-        const found = await eng.analyze(fen, { ...probe, position }).catch(() => null);
-        if (cancelled) return;
-        const mate = found ? shortestMate(game, found) : null;
-        if (mate) {
-          setThinking(false);
-          autoPlay(mate.uci);
-          return;
-        }
-      }
+      // The level's own search decides the move and is the whole cost of most
+      // replies, so it starts first. It used to be preceded by a short mate
+      // probe on every move, which meant seven of the eight levels paid 250 ms
+      // per move in positions where nothing was decided at all.
       const search = eng
         .analyze(fen, {
           movetime: FAST_MOVE_MS,
@@ -159,30 +157,62 @@ function Index() {
         .catch(() => null);
       // Maia-2's training excludes the first ten plies; use the curated opening
       // preference there and only load the larger model for later positions.
-      let probabilities: HumanProbability[] | undefined;
+      // The prediction runs alongside the search and the board never waits more
+      // than MAIA_GRACE_MS past the search for it.
+      let prediction: Promise<HumanProbability[]> | undefined;
       if (played.length >= 10 && !maiaFailed.current) {
         if (!maiaRef.current) setMaiaStatus("loading");
         try {
           const { MaiaEngine } = await import("@/lib/maia");
           if (cancelled) return;
           maiaRef.current ??= new MaiaEngine();
-          probabilities = await maiaRef.current.predict(fen, rating);
-          if (!cancelled) setMaiaStatus("ready");
+          prediction = maiaRef.current.predict(fen, rating).then(
+            (moves) => {
+              if (!cancelled) setMaiaStatus("ready");
+              return moves;
+            },
+            (): HumanProbability[] => {
+              // A failed prediction is a failed model, not a failed move.
+              if (!cancelled) {
+                maiaFailed.current = true;
+                maiaRef.current?.destroy();
+                maiaRef.current = null;
+                setMaiaStatus("fallback");
+              }
+              return [];
+            },
+          );
         } catch {
-          if (!cancelled) {
-            maiaFailed.current = true;
-            maiaRef.current?.destroy();
-            maiaRef.current = null;
-            setMaiaStatus("fallback");
-          }
+          maiaFailed.current = true;
+          maiaRef.current?.destroy();
+          maiaRef.current = null;
+          setMaiaStatus("fallback");
         }
       }
       const result = await search;
       if (cancelled) return;
       if (!result) throw new Error("Analysis failed");
-      const move = probabilities
-        ? selectEngineMove(game, result, false, rating, "balanced", probabilities)
-        : selectEngineMove(game, result, false, rating, "balanced");
+      const predicted = prediction ? await withinDeadline(prediction, MAIA_GRACE_MS) : undefined;
+      if (cancelled) return;
+      const probabilities = predicted?.length ? predicted : undefined;
+      // A shallow level's own search can be a few plies short of a mate it should
+      // finish. One short extra look covers that, but only where this search left
+      // a mate possible: no mate in its list and the position decided.
+      const probe = mateProbeOptions(rating);
+      if (probe && shouldProbeForMate(rating, result)) {
+        const found = await eng.analyze(fen, { ...probe, position }).catch(() => null);
+        if (cancelled) return;
+        const mate = found ? shortestMate(game, found) : null;
+        if (mate) {
+          setThinking(false);
+          autoPlay(mate.uci);
+          return;
+        }
+      }
+      const move =
+        probabilities === undefined
+          ? selectEngineMove(game, result, false, rating, "balanced")
+          : selectEngineMove(game, result, false, rating, "balanced", probabilities);
       if (!move) {
         setThinking(false);
         setSearchError(
@@ -190,11 +220,15 @@ function Index() {
         );
         return;
       }
-      // Sit on the move for as long as a person would. The engine has already
-      // finished; this only decides when the piece lands.
+      // Sit on the move for as long as a person would, but count the search as
+      // part of that time: the clock starts when the bot starts thinking, so the
+      // pause overlaps the search rather than being added after it. It decides
+      // only when the piece lands, never which piece.
       // The pause is presentation only; tests drive the board synchronously.
-      const pause = import.meta.env.MODE === "test" ? 0 : humanThinkDelayMs({ fen, played, move, rating });
-      if (pause > 0) await new Promise((resolve) => setTimeout(resolve, pause));
+      const pause =
+        import.meta.env.MODE === "test" ? 0 : humanThinkDelayMs({ fen, played, move, rating });
+      const remaining = pause - (Date.now() - startedAt);
+      if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining));
       if (cancelled) return;
       setThinking(false);
       autoPlay(move);
