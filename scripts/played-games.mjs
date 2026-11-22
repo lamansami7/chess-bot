@@ -3,13 +3,20 @@
 // scripts/human-likeness.mjs asks the question on isolated positions sampled
 // from a few openings. This script asks it on complete games: each preset level
 // plays itself, both sides using the shipped path — the level's MultiPV and
-// depth with the 750 ms budget, Maia-2 from the first move, then selectEngineMove() —
-// and every move the bot makes is scored afterwards, so the numbers come from
-// positions a game forced rather than from a hand-picked sample.
+// depth with the 750 ms budget, Maia-2 from the first move, the mate probe and
+// single-line conversion search in a decided position, the verified rescue, then
+// selectEngineMove() — and every move the bot makes is scored afterwards, so the
+// numbers come from positions a game forced rather than from a hand-picked
+// sample. Games therefore end the way the app ends one, in checkmate once a win
+// is there; an earlier version of this script left the first two steps out and
+// its games ran past a hundred moves into draws the app would have converted.
 //
 // Each game opens with a different short book line so the five games per level
 // are not the same game five times (at 2800 the choice is nearly deterministic).
 // The book moves are not counted as the bot's moves; play starts after them.
+//
+// Reported per game and per level: the result, the length in full moves, and
+// whether the game ended in checkmate.
 //
 // Reported per level, over the moves both sides actually played:
 //   top1   share of moves that are Maia's most likely human move in that position
@@ -40,7 +47,16 @@ import { Chess } from "chess.js";
 import * as ort from "onnxruntime-web";
 import { createMaia } from "@indiefoundry/maia2-onnx";
 import { ratingParams } from "../src/lib/humanizer.ts";
-import { selectEngineMove } from "../src/lib/move-policy.ts";
+import {
+  conversionMove,
+  convertSearchOptionsFor,
+  mateProbeOptions,
+  rescuedCandidate,
+  selectEngineMove,
+  shorterMate,
+  shortestMate,
+  shouldProbeForMate,
+} from "../src/lib/move-policy.ts";
 
 const MODEL_SHA256 = "fdfa2a8d52d88b73373074cd9124f1c1e244e6d8ff4175f2400ca532ecca9e13";
 const modelPath = process.argv[2];
@@ -125,7 +141,12 @@ const scoreOfLine = (line) => {
 };
 
 /** Search a position, optionally with the game's move history for repetition. */
-const search = async (fen, { multipv, depth, movetime, position }) => {
+const search = async (fen, { multipv, depth, movetime, position, fresh = false }) => {
+  // A decisive search starts from an empty table, exactly as the board asks.
+  if (fresh) {
+    engine.stdin.write("ucinewgame\n");
+    await sync();
+  }
   const start = lines.length;
   const done = waitFor("bestmove");
   const positionCommand = position
@@ -311,13 +332,14 @@ for (const rating of LEVELS) {
       const fen = game.fen();
       const played = game.history({ verbose: true });
       const referenceBefore = await referenceEval(fen);
+      const position = { initialFen: START_FEN, moves: played.map((move) => move.lan) };
       let candidates;
       try {
         candidates = await search(fen, {
           multipv: params.multipv,
           depth: params.depth,
           movetime: FAST_MOVE_MS,
-          position: { initialFen: START_FEN, moves: played.map((move) => move.lan) },
+          position,
         });
       } catch {
         failed = true;
@@ -340,12 +362,73 @@ for (const rating of LEVELS) {
       };
       // The board consults Maia on every move; the selector sets the weight.
       const probabilities = human.sorted.map(({ uci, p }) => ({ uci, p }));
-      const uci = selectEngineMove(game, result, false, rating, "balanced", probabilities);
+      // The board's own decision order, in full. A decided position gets the
+      // mate probe or the single-line conversion search first, because that is
+      // what finishes a won game; then the verified rescue of a move the model
+      // prefers that this level's search never listed; then the ordinary
+      // selection. Leaving the first step out is what let these games run past
+      // a hundred moves and end in draws that the app would have converted.
+      const convert = convertSearchOptionsFor(fen, result);
+      const probe = convert ? null : mateProbeOptions(rating);
+      const extra = convert ?? (probe && shouldProbeForMate(rating, result) ? probe : null);
+      let decidedMove = null;
+      let authoritative = false;
+      let uci = null;
+      if (extra) {
+        const foundLines = await search(fen, { ...extra, position });
+        const found = foundLines.length
+          ? { bestMove: foundLines[0].uci, candidates: foundLines }
+          : null;
+        const mate = shorterMate(
+          shortestMate(game, result),
+          found ? shortestMate(game, found) : null,
+        );
+        if (mate) {
+          uci = mate.uci;
+          authoritative = true;
+        } else if (convert) {
+          decidedMove = conversionMove(game, found);
+          authoritative = decidedMove !== null;
+        }
+      }
+      if (!uci && !decidedMove) {
+        const rescued = await rescuedCandidate(
+          game,
+          result,
+          probabilities,
+          rating,
+          async (move) => {
+            const child = new Chess(fen);
+            try {
+              child.move({
+                from: move.slice(0, 2),
+                to: move.slice(2, 4),
+                promotion: move[4] || "q",
+              });
+            } catch {
+              return null;
+            }
+            if (child.isCheckmate()) return 20000;
+            const [line] = await search(child.fen(), {
+              multipv: 1,
+              depth: params.depth,
+              movetime: 200,
+            });
+            if (!line || line.mate !== null || line.scoreCp === null) return null;
+            return -line.scoreCp;
+          },
+        );
+        const considered = rescued
+          ? { ...result, candidates: [...result.candidates, rescued] }
+          : result;
+        uci = selectEngineMove(game, considered, false, rating, "balanced", probabilities);
+      }
+      uci = uci ?? decidedMove;
       if (!uci) {
         failed = true;
         break;
       }
-      const wasSlip = !candidates.some((candidate) => candidate.uci === uci);
+      const wasSlip = !authoritative && !candidates.some((candidate) => candidate.uci === uci);
 
       let moved;
       try {
@@ -432,12 +515,16 @@ for (const rating of LEVELS) {
 
     const pct = (count) => `${((100 * count) / Math.max(1, moves)).toFixed(0)}%`;
     const seconds = ((Date.now() - started) / 1000).toFixed(0);
+    // Full moves, not plies: "how many moves did it take to mate" is asked in
+    // whole moves, and the harness counts every ply as one of its "moves".
+    const fullMoves = Math.ceil(game.history().length / 2);
     const line = `${rating} game ${g + 1}: ${book.join(" ")} · ${ended}${
       failed ? " (stopped)" : ""
-    } · ${moves} moves in ${seconds}s · top1 ${pct(top1)} top3 ${pct(top3)} p ${(
-      (100 * probSum) /
-      Math.max(1, moves)
-    ).toFixed(0)}% acc ${(accSum / Math.max(1, moves)).toFixed(0)}%`;
+    } · ${fullMoves} moves (${moves} plies) in ${seconds}s · top1 ${pct(top1)} top3 ${pct(
+      top3,
+    )} p ${((100 * probSum) / Math.max(1, moves)).toFixed(0)}% acc ${(
+      accSum / Math.max(1, moves)
+    ).toFixed(0)}%`;
     console.log(line);
     if (ended !== "unfinished" || moves > 0) {
       const pgn = game.pgn({ maxWidth: 80, newline: "\n" });
@@ -450,6 +537,8 @@ for (const rating of LEVELS) {
       result: ended,
       failed,
       moves,
+      fullMoves,
+      mate: game.isCheckmate(),
       seconds: Number(seconds),
       top1: moves ? top1 / moves : null,
       top3: moves ? top3 / moves : null,
@@ -471,6 +560,15 @@ for (const rating of LEVELS) {
     games: level.games.length,
     moves: level.moves,
     movesPerGame: level.moves / Math.max(1, level.games.length),
+    meanFullMoves:
+      level.games.reduce((sum, game) => sum + game.fullMoves, 0) / Math.max(1, level.games.length),
+    mates: level.games.filter((game) => game.mate).length,
+    meanMateFullMoves: (() => {
+      const mated = level.games.filter((game) => game.mate);
+      return mated.length
+        ? mated.reduce((sum, game) => sum + game.fullMoves, 0) / mated.length
+        : null;
+    })(),
     meanGameSeconds:
       level.games.reduce((sum, game) => sum + game.seconds, 0) / Math.max(1, level.games.length),
     top1: level.top1 / n,
@@ -494,7 +592,11 @@ for (const rating of LEVELS) {
   };
   summary.push(record);
   console.log(
-    `${String(rating).padStart(4)} · ${level.games.length} games · ${level.moves} moves` +
+    `${String(rating).padStart(4)} · ${level.games.length} games · mean ${record.meanFullMoves.toFixed(
+      0,
+    )} moves · ${record.mates} mate${record.mates === 1 ? "" : "s"}${
+      record.meanMateFullMoves ? ` (mean ${record.meanMateFullMoves.toFixed(0)} moves)` : ""
+    }` +
       ` · ${record.results["1-0"] ?? 0}-${record.results["1/2-1/2"] ?? 0}-${record.results["0-1"] ?? 0} (W-D-L from White)` +
       ` · top1 ${pct(level.top1)} top3 ${pct(level.top3)} p ${((100 * level.probSum) / n).toFixed(
         0,
