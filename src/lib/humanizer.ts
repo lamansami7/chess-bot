@@ -21,7 +21,12 @@ export type HumanPick = {
   lossCp: number;
 };
 
-const HUMAN_POLICY_POWER = 3;
+// How hard the human model pulls the choice towards the moves people actually
+// play. The model's own ordering is dense in the middlegame, so after the
+// opening it leads; in the first ten moves its raw pick is noisier, so there it
+// only tips the balance inside the level's existing filters instead of deciding.
+const HUMAN_POLICY_POWER_OPENING = 1.5;
+const HUMAN_POLICY_POWER = 9;
 
 export const STYLE_INFO: Record<HumanStyle, { label: string; blurb: string }> = {
   balanced: { label: "Balanced", blurb: "Natural, all-round play" },
@@ -418,6 +423,10 @@ export function pickHumanMove(
   const bestScore = scoreOf(sorted[0]!);
   const { temperature, window } = ratingParams(rating);
   const sideToMove = fen.split(" ")[1] === "b" ? "b" : "w";
+  // Plies played, from the FEN: fullmove number and whose turn it is.
+  const fields = fen.split(" ");
+  const ply = (Number(fields[5] ?? 1) - 1) * 2 + (fields[1] === "b" ? 1 : 0);
+  const humanPower = ply < 20 ? HUMAN_POLICY_POWER_OPENING : HUMAN_POLICY_POWER;
   // Weaker players stick more closely to the few openings they know, so the
   // hand-curated opening preference counts for more below Expert level.
   const openingExponent = rating < 2000 ? 1.6 : 1;
@@ -442,7 +451,7 @@ export function pickHumanMove(
       const info = inspectMove(fen, c.uci);
       const styleW = info ? styleMultiplier(info, style) : 1;
       const humanWeight = useModel
-        ? Math.pow(Math.max(probabilities.get(c.uci)! / maxProbability, 0.001), HUMAN_POLICY_POWER)
+        ? Math.pow(Math.max(probabilities.get(c.uci)! / maxProbability, 0.001), humanPower)
         : 1;
       const historyWeight = info
         ? historyMultiplier(c.uci.slice(0, 2), c.uci.slice(2, 4), info, sideToMove, history)
@@ -472,8 +481,13 @@ export function pickHumanMove(
   // grabbed piece or a check is what a beginner reaches for by accident. Moves
   // that hang the piece they just moved are weighted four times as heavily,
   // because that is the error a beginner actually makes and pays for.
-  let legalMoves: { from: string; to: string; promotion?: string; captured?: string; san: string }[] =
-    [];
+  let legalMoves: {
+    from: string;
+    to: string;
+    promotion?: string;
+    captured?: string;
+    san: string;
+  }[] = [];
   try {
     legalMoves = new Chess(fen).moves({ verbose: true });
   } catch {
