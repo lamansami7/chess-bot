@@ -16,6 +16,7 @@ import {
   Zap,
 } from "lucide-react";
 import {
+  conversionMove,
   convertSearchOptions,
   mateProbeOptions,
   selectEngineMove,
@@ -205,6 +206,7 @@ function Index() {
       const convert = convertSearchOptions(result);
       const probe = convert ? null : mateProbeOptions(rating);
       const mateSearch = convert ?? (probe && shouldProbeForMate(rating, result) ? probe : null);
+      let decidedMove: string | null = null;
       if (mateSearch) {
         const found = await eng.analyze(fen, { ...mateSearch, position }).catch(() => null);
         if (cancelled) return;
@@ -219,11 +221,16 @@ function Index() {
           autoPlay(mate.uci);
           return;
         }
+        // A decided position follows the deep search's own move. Dropping back
+        // to the level's loose candidate list discarded the best line the bot had
+        // just spent its longest search on, which is what let won games run on.
+        if (convert) decidedMove = conversionMove(game, found);
       }
       const move =
-        probabilities === undefined
+        decidedMove ??
+        (probabilities === undefined
           ? selectEngineMove(game, result, false, rating, "balanced")
-          : selectEngineMove(game, result, false, rating, "balanced", probabilities);
+          : selectEngineMove(game, result, false, rating, "balanced", probabilities));
       if (!move) {
         setThinking(false);
         setSearchError(
