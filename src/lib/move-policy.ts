@@ -1,4 +1,4 @@
-import type { Chess } from "chess.js";
+import { Chess } from "chess.js";
 import type { Candidate, EngineResult } from "./engine";
 import { pickHumanMove, ratingParams, type HumanStyle } from "./humanizer";
 import type { HumanProbability } from "./maia";
@@ -91,24 +91,83 @@ export const MATE_CONVERT_MIN_CP = 300;
  */
 export const MATE_CONVERT_MIN_MATE = 5;
 export const MATE_CONVERT = { depth: 32, movetime: 1200 } as const;
+/**
+ * A bare endgame gets a longer proof.
+ *
+ * A king and queen against a lone king is a forced mate in at most ten moves,
+ * but proving the exact shortest line needs depth that a 1.2 s search does not
+ * always reach: measured on the mate ladder, Master and Grandmaster each missed
+ * a bare king-and-queen position and played on with the mate still in hand. Few
+ * pieces means few legal moves, so the extra time buys depth rather than width,
+ * and it is only ever spent in a decided position with at most three pieces
+ * besides the kings.
+ */
+export const MATE_CONVERT_BARE = { depth: 48, movetime: 3200 } as const;
+/** Pieces besides the kings at which the longer proof is worth its time. */
+export const MATE_CONVERT_BARE_PIECES = 3;
 
-/** Longest a level may report before it is re-searched for a shorter mate. */
-function reportedMate(result: EngineResult): number | null {
+/** Pieces besides the kings left on the board. */
+function pieceCount(fen: string): number {
+  let pieces = 0;
+  for (const square of fen.split(" ")[0] ?? "") if (/[pnbrq]/i.test(square)) pieces += 1;
+  return pieces;
+}
+
+/**
+ * Longest a level may report before it is re-searched for a shorter mate.
+ *
+ * Only a mate the board can actually play counts. A candidate can carry a mate
+ * score while the move itself is not legal in this position — the search's own
+ * bookkeeping, not a win — and reading that as "a short mate is already in
+ * hand" skipped the deeper look entirely: measured on the mate ladder, that is
+ * how Master and Grandmaster still played on in a bare king-and-queen ending.
+ */
+function reportedMateAny(result: EngineResult): number | null {
   const mates = result.candidates
     .filter((candidate) => candidate.mate !== null && candidate.mate > 0)
     .map((candidate) => candidate.mate!);
   return mates.length ? Math.min(...mates) : null;
 }
 
-/** One-line search for the shortest mate in a decided position, if worth running. */
+function reportedMate(fen: string, result: EngineResult): number | null {
+  const legal = new Set(new Chess(fen).moves({ verbose: true }).map((move) => move.lan));
+  const mates = result.candidates
+    .filter((candidate) => candidate.mate !== null && candidate.mate > 0)
+    .filter((candidate) => legal.has(candidate.uci))
+    .map((candidate) => candidate.mate!);
+  return mates.length ? Math.min(...mates) : null;
+}
+
+/**
+ * One-line search for the shortest mate in a decided position, if worth running.
+ *
+ * The board calls the fen-aware variant below; this one keeps the general 1.2 s
+ * budget for callers that only have the engine's report.
+ */
 export function convertSearchOptions(
   result: EngineResult,
 ): { depth: number; movetime: number; multipv: number } | null {
-  const mate = reportedMate(result);
-  if (mate !== null) return mate >= MATE_CONVERT_MIN_MATE ? { ...MATE_CONVERT, multipv: 1 } : null;
+  return convertSearchOptionsFor(null, result);
+}
+
+/** The same search, but bare endgames get the longer proof. */
+export function convertSearchOptionsFor(
+  fen: string | null,
+  result: EngineResult,
+): { depth: number; movetime: number; multipv: number } | null {
+  const budget =
+    fen !== null && pieceCount(fen) <= MATE_CONVERT_BARE_PIECES ? MATE_CONVERT_BARE : MATE_CONVERT;
+  const mate = fen === null ? reportedMateAny(result) : reportedMate(fen, result);
+  if (mate !== null) return mate >= MATE_CONVERT_MIN_MATE ? { ...budget, multipv: 1 } : null;
+  // A mate the opponent is delivering is not a won position: nothing to convert.
+  if (result.candidates.some((candidate) => candidate.mate !== null && candidate.mate < 0))
+    return null;
   const score = result.candidates[0]?.scoreCp ?? null;
-  if (score === null || score < MATE_CONVERT_MIN_CP) return null;
-  return { ...MATE_CONVERT, multipv: 1 };
+  // Nothing usable to go on — an empty list or a line without a score — is the
+  // one case where the deeper search is the only information there is.
+  if (!result.candidates.length || score === null) return { ...budget, multipv: 1 };
+  if (score < MATE_CONVERT_MIN_CP) return null;
+  return { ...budget, multipv: 1 };
 }
 
 /**

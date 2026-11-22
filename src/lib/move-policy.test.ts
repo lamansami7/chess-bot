@@ -4,6 +4,7 @@ import type { Candidate, EngineResult } from "./engine";
 import {
   conversionMove,
   convertSearchOptions,
+  convertSearchOptionsFor,
   isConversionEndgame,
   mateProbeOptions,
   selectEngineMove,
@@ -119,29 +120,70 @@ describe("when the extra mate look is worth its time", () => {
 });
 
 describe("the search that finishes a won position", () => {
+  // A 31-piece middlegame, and a bare king and queen against a lone king.
+  const MIDDLEGAME = "rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+  const BARE = "7k/8/8/8/8/8/5Q2/6K1 w - - 0 1";
   const decided = (scoreCp: number | null, mate: number | null = null): EngineResult => ({
     ...result("d2d4"),
     candidates: [{ uci: "d2d4", pv: ["d2d4"], scoreCp, mate, depth: 10, multipv: 1 }],
   });
+  // The bare endgame's own legal move, so a mate score there is playable.
+  const decidedBare = (scoreCp: number | null, mate: number | null = null): EngineResult => ({
+    ...result("f2f3"),
+    candidates: [{ uci: "f2f3", pv: ["f2f3"], scoreCp, mate, depth: 10, multipv: 1 }],
+  });
 
   it("asks for one line and open depth once the game is won", () => {
+    expect(convertSearchOptionsFor(MIDDLEGAME, decided(400))).toEqual({
+      depth: 32,
+      movetime: 1200,
+      multipv: 1,
+    });
+    expect(convertSearchOptionsFor(MIDDLEGAME, decided(300))).not.toBeNull();
+  });
+
+  it("still looks when the level's own search scored nothing", () => {
+    const empty: EngineResult = { ...result("d2d4"), candidates: [] };
+    expect(convertSearchOptionsFor(MIDDLEGAME, empty)).toEqual({
+      depth: 32,
+      movetime: 1200,
+      multipv: 1,
+    });
+    expect(convertSearchOptionsFor(BARE, empty)).toEqual({ depth: 48, movetime: 3200, multipv: 1 });
+    // A mate score on a move that cannot be played here must not stop the look.
+    const illegalMate: EngineResult = {
+      ...result("d2d4"),
+      candidates: [{ uci: "d2d4", pv: ["d2d4"], scoreCp: null, mate: 3, depth: 10, multipv: 1 }],
+    };
+    expect(convertSearchOptionsFor(BARE, illegalMate)).not.toBeNull();
+  });
+
+  it("keeps the general budget for callers without a position", () => {
     expect(convertSearchOptions(decided(400))).toEqual({ depth: 32, movetime: 1200, multipv: 1 });
-    expect(convertSearchOptions(decided(300))).not.toBeNull();
   });
 
   it("leaves an undecided position to the level's own play", () => {
-    expect(convertSearchOptions(decided(299))).toBeNull();
-    expect(convertSearchOptions(decided(null))).toBeNull();
+    expect(convertSearchOptionsFor(MIDDLEGAME, decided(299))).toBeNull();
   });
 
   it("re-searches a mate the level reported as long, but not a short one", () => {
-    expect(convertSearchOptions(decided(null, 10))).not.toBeNull();
-    expect(convertSearchOptions(decided(null, 5))).not.toBeNull();
-    expect(convertSearchOptions(decided(null, 4))).toBeNull();
+    expect(convertSearchOptionsFor(MIDDLEGAME, decided(null, 10))).not.toBeNull();
+    expect(convertSearchOptionsFor(MIDDLEGAME, decided(null, 5))).not.toBeNull();
+    expect(convertSearchOptionsFor(MIDDLEGAME, decided(null, 4))).toBeNull();
+  });
+
+  it("gives a bare endgame a longer proof", () => {
+    expect(convertSearchOptionsFor(BARE, decidedBare(400))).toEqual({
+      depth: 48,
+      movetime: 3200,
+      multipv: 1,
+    });
+    expect(convertSearchOptionsFor(BARE, decidedBare(null, 10))).not.toBeNull();
+    expect(convertSearchOptionsFor(BARE, decidedBare(null, 4))).toBeNull();
   });
 
   it("ignores a mate that is being delivered against it", () => {
-    expect(convertSearchOptions(decided(null, -3))).toBeNull();
+    expect(convertSearchOptionsFor(MIDDLEGAME, decided(null, -3))).toBeNull();
   });
 
   it("follows the deep search's own move once the position is decided", () => {
