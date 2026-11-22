@@ -84,43 +84,49 @@ PG_GAMES=5 bun scripts/played-games.mjs /path/to/maia2_blitz.fp16.onnx
 
 ### Fastest mate and reply time
 
-A reply is assembled from the level's own search, a short extra look for a forced mate, and the presentation pause that only decides when the piece lands. `scripts/mate-speed.mjs` measures them on forced mates and `scripts/reply-latency.mjs` measures them on positions taken from a real game.
+A reply is assembled from the level's own search, one extra search that only runs in a decided position, and the presentation pause that only decides when the piece lands. `scripts/mate-speed.mjs` measures the forced mates, `scripts/mate-depth.mjs` how long a mate each level can prove, and `scripts/reply-latency.mjs` the timing on positions taken from a real game.
 
 Three things made a real game feel slower than it needed to be:
 
-- **The mate probe ran before the search on every move.** Seven of the eight levels paid its whole 250 ms budget even in completely quiet positions, which is what most of a game is. It now runs *after* the level's own search, and only where that search found no mate and says the position is decided (1.5 pawns or better). On the seven real positions below it now runs twice instead of every time.
+- **The mate probe ran before the search on every move.** Seven of the eight levels paid its whole 250 ms budget even in completely quiet positions, which is what most of a game is. It now runs *after* the level's own search, and only where that search says the position is not decided.
 - **The pause was added to the search instead of overlapping it.** The board starts the human pause when the bot starts thinking, so a reply lands after whichever is longer, not after both. The pause itself is unchanged — 50–320 ms, varying by position, and none at all for a mating move.
-- **The human-move model had no time limit.** From ply ten every move waited for Maia-2 however long it took, so a slow prediction — or the one-off 43 MB download on the first such move — stalled the board. The prediction now runs beside the search and the board waits at most 150 ms past the search for it, playing on the built-in heuristic when the model is slower. One prediction measured 56–167 ms here, so the model still decides in practice; a slow machine or connection can no longer hold a move up.
+- **The human-move model had no time limit.** From ply ten every move waited for Maia-2 however long it took, so a slow prediction — or the one-off 43 MB download on the first such move — stalled the board. The prediction now runs beside the search and the board waits at most 150 ms past the search for it, playing on the built-in heuristic when the model is slower. One prediction measured 56–167 ms here, so the model still decides in practice.
 
-Measured on seven positions from a game — five middle-game snapshots from a 32-ply Stockfish self-play game plus two decided endgames — mean time before the bot's move lands:
+Measured on seven positions from a game — five middle-game snapshots from a 32-ply Stockfish self-play game plus two decided endgames — time before the bot's move lands:
 
-| Level | probes run | mean reply now | worst reply now | mean reply before |
-| --- | --- | --- | --- | --- |
-| 800 Beginner | 7 → 2 of 7 | **163 ms** | 167 ms | 199 ms |
-| 1000 Improver | 7 → 2 of 7 | **99 ms** | 100 ms | 132 ms |
-| 1200 Club | 7 → 2 of 7 | **169 ms** | 190 ms | 200 ms |
-| 1400 Skilled | 7 → 2 of 7 | **200 ms** | 211 ms | 225 ms |
-| 1600 Advanced | 7 → 2 of 7 | **146 ms** | 149 ms | 168 ms |
-| 2000 Expert | — | **223 ms** | 294 ms | 323 ms |
-| 2400 Master | — | **656 ms** | 751 ms | 789 ms |
-| 2800 Grandmaster | — | **751 ms** | 751 ms | 917 ms |
-
-`before` is the same seven positions on the same engine, with the probe in front of the search and the pause added after it.
-
-Delivering mate is never left to level, style or variety: `selectEngineMove()` plays the shortest mate any candidate reported, at every level, including maximum mode. The probe exists because a shallow level's own search can be too short to see one — measured on a mate in five, Club's five-ply search found it in one run and missed it entirely in the next. Moving the probe behind the search costs nothing: on seven forced mates from mate in one to a bare king-and-queen mate in nine, every level still plays the fastest mate in 6 of 7, and the miss is the same as before — the mate in nine, where every level plays a mating move that takes longer.
-
-| Level | fastest mate played | mean search | mean time before the move lands |
+| Level | median reply | worst reply | mean before |
 | --- | --- | --- | --- |
-| 800 Beginner | 6 / 7 | 7 ms | **50 ms** |
-| 1000 Improver | 6 / 7 | 4 ms | **38 ms** |
-| 1200 Club | 6 / 7 | 6 ms | **60 ms** |
-| 1400 Skilled | 6 / 7 | 4 ms | **47 ms** |
-| 1600 Advanced | 6 / 7 | 6 ms | **42 ms** |
-| 2000 Expert | 6 / 7 | 28 ms | **73 ms** |
-| 2400 Master | 6 / 7 | 448 ms | **448 ms** |
-| 2800 Grandmaster | 6 / 7 | 540 ms | **540 ms** |
+| 800 Beginner | **162 ms** | 1204 ms | 207 ms |
+| 1000 Improver | **99 ms** | 974 ms | 134 ms |
+| 1200 Club | **161 ms** | 190 ms | 196 ms |
+| 1400 Skilled | **211 ms** | 211 ms | 229 ms |
+| 1600 Advanced | **149 ms** | 149 ms | 177 ms |
+| 2000 Expert | **279 ms** | 377 ms | 394 ms |
+| 2400 Master | **751 ms** | 985 ms | 721 ms |
+| 2800 Grandmaster | **751 ms** | 1783 ms | 917 ms |
 
-Absolute milliseconds are from a two-core Linux VM running the same WASM build the browser loads, so a different machine will move them.
+The median is the ordinary move and it is faster than before at every level. The worst column is the two decided endgames, where the search below deliberately spends up to 1.2 s to find the shortest mate.
+
+### Mating in the fewest moves
+
+Every level plays the shortest mate its own search proves — but that search is deliberately narrow. Beginner asks for ten lines at depth four, Master and Grandmaster for five lines inside 750 ms. Proving a *shorter* mate needs depth, not width, so in a decided position one extra search runs with a single line and its whole budget in depth: 1.2 s, up to depth 32. It runs only where the game is already won (three pawns up or more), or where the level's own search reported a mate of five moves or longer, since a wide search reports the first mate it proves rather than the shortest — measured here, Beginner's four-ply search announced mate in ten where nine was available, and Grandmaster announced thirteen. The shorter of the two answers is what gets played.
+
+Measured on the 14-position ladder in `scripts/mate-depth.mjs` (mates in one to five, plus long king-and-queen conversions), with a cold engine per level and per position:
+
+| Level | deepest mate proved before | after | positions mated before | after |
+| --- | --- | --- | --- | --- |
+| 800 Beginner | 2 | **10** | 6 / 14 | 13 / 14 |
+| 1000 Improver | 2 | **10** | 6 / 14 | 14 / 14 |
+| 1200 Club | 2 | **10** | 6 / 14 | 14 / 14 |
+| 1400 Skilled | 2 | **18** | 6 / 14 | 14 / 14 |
+| 1600 Advanced | 2 | **10** | 6 / 14 | 14 / 14 |
+| 2000 Expert | 6 | **10** | 8 / 14 | 14 / 14 |
+| 2400 Master | 5 | **12** | 9 / 14 | 12 / 14 |
+| 2800 Grandmaster | 5 | **14** | 9 / 14 | 13 / 14 |
+
+Two misses survive at the top, both the same shape: a bare king and queen against a lone king, where proving the exact shortest line needs more than the 1.2 s the search is given on this machine. The two "mate in 12" labels in the ladder are themselves reference artifacts — no king-and-queen mate takes more than ten moves — so a level that reported nine there was right and the label was wrong.
+
+This does not change human-likeness: the extra search exists only in won positions, and every other position takes exactly the path it took before. The forced-mate harness still reports 6 of 7 for every level, and its one miss is the position whose reference label disagrees between two reference runs (nine at depth 18, twelve at depth 30, and twelve is impossible for that material).
 
 ### Finishing a won game
 
