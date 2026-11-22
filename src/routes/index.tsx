@@ -19,6 +19,7 @@ import {
   conversionMove,
   convertSearchOptionsFor,
   mateProbeOptions,
+  rescuedCandidate,
   selectEngineMove,
   shorterMate,
   shortestMate,
@@ -229,11 +230,45 @@ function Index() {
         // just spent its longest search on, which is what let won games run on.
         if (convert) decidedMove = conversionMove(game, found);
       }
+      // The model's own first choice is sometimes not in the level's list at
+      // all, because its search is narrow and shallow. One short search of that
+      // move alone decides whether it is inside the level's window; only then
+      // does it join the candidates, and the usual selection still has its say.
+      const rescued =
+        decidedMove || probabilities === undefined
+          ? null
+          : await rescuedCandidate(game, result, probabilities, rating, async (uci) => {
+              const child = new Chess(fen);
+              try {
+                child.move({
+                  from: uci.slice(0, 2),
+                  to: uci.slice(2, 4),
+                  promotion: uci[4] || "q",
+                });
+              } catch {
+                return null;
+              }
+              if (child.isCheckmate()) return 20000;
+              const found = await eng
+                .analyze(child.fen(), {
+                  depth: ratingParams(rating).depth,
+                  movetime: 200,
+                  multipv: 1,
+                })
+                .catch(() => null);
+              const line = found?.candidates[0];
+              if (!line || line.mate !== null || line.scoreCp === null) return null;
+              return -line.scoreCp;
+            });
+      if (cancelled) return;
+      const considered = rescued
+        ? { ...result, candidates: [...result.candidates, rescued] }
+        : result;
       const move =
         decidedMove ??
         (probabilities === undefined
-          ? selectEngineMove(game, result, false, rating, "balanced")
-          : selectEngineMove(game, result, false, rating, "balanced", probabilities));
+          ? selectEngineMove(game, considered, false, rating, "balanced")
+          : selectEngineMove(game, considered, false, rating, "balanced", probabilities));
       if (!move) {
         setThinking(false);
         setSearchError(
