@@ -82,6 +82,31 @@ PG_GAMES=5 bun scripts/played-games.mjs /path/to/maia2_blitz.fp16.onnx
 
 `PG_OUT=summary.json` also writes the PGNs and a per-move `.jsonl` next to it, and `PG_LEVELS=800,1000` limits which levels are played.
 
+### Fastest mate and reply time
+
+Two things decide how quickly the bot answers, and `scripts/mate-speed.mjs` measures both on a set of forced mates: the search, then the presentation pause that only decides when the piece lands.
+
+The pause used to run 150–900 ms, and at the weaker levels it was the whole of the response: a depth-capped search finishes in single-digit milliseconds there. It is now 50–320 ms and still varies by position — a recapture is quickest, a check and a late-game position the slowest — and a mating move has no pause at all.
+
+Delivering mate is never left to level, style or variety: `selectEngineMove()` plays the shortest mate any candidate reported, at every level, including maximum mode. A shallow level's own search can still be too short to see one, though. Measured on a mate in five, Club's five-ply search found it in one run and missed it entirely in the next, so every level below Expert first runs one short fixed probe (depth 9, 250 ms cap). If that probe proves a mate it is played immediately and the level's own search never runs; if not, the level plays exactly as before.
+
+Measured on seven forced mates (mate in 1 to mate in 9) per level:
+
+| Level | fastest mate played | mean probe | mean search | mean time before the move lands | same measurement before |
+| --- | --- | --- | --- | --- | --- |
+| 800 Beginner | 6 / 7 | 6 ms | 0 ms | **53 ms** | 383 ms |
+| 1000 Improver | 6 / 7 | 6 ms | 2 ms | **48 ms** | 350 ms |
+| 1200 Club | 6 / 7 | 4 ms | 1 ms | **55 ms** | 453 ms |
+| 1400 Skilled | 6 / 7 | 6 ms | 1 ms | **63 ms** | 435 ms |
+| 1600 Advanced | 6 / 7 | 5 ms | 1 ms | **59 ms** | 367 ms |
+| 2000 Expert | 6 / 7 | — | 59 ms | **120 ms** | 521 ms |
+| 2400 Master | 6 / 7 | — | 429 ms | **481 ms** | 884 ms |
+| 2800 Grandmaster | 6 / 7 | — | 543 ms | **584 ms** | 939 ms |
+
+The position no level gets right is the bare king-and-queen mate in nine: every level plays a mating move, but the shortest conversion is a long line none of them proves, and the moves they do play mate in ten to fourteen. Every shorter mate — in one, five and each back-rank case — is played at the minimum distance by all eight levels. The probe is the reason the shallow levels are reliable there rather than sometimes missing the mate.
+
+Absolute milliseconds are from a two-core Linux VM running the same WASM build the browser loads, so a different machine will move them; the before column was measured minutes earlier on the same VM.
+
 ### Engine reliability
 
 - Full initial-position + UCI move history is supplied on every search, so Stockfish can account for repetitions rather than seeing only a FEN snapshot.
@@ -118,7 +143,7 @@ npx tsc --noEmit
 npm run build
 ```
 
-Tests cover setup-to-game flow, automatic responses, undoing an exchange, cancellation on session reset, Black's first turn, human-style level selection, mate prioritization, engine move selection, cancellation of worker searches, and the level-scaled error model (rate, position sharpness, unranked legal moves, hanging-piece weighting and mate priority).
+Tests cover setup-to-game flow, automatic responses, undoing an exchange, cancellation on session reset, Black's first turn, human-style level selection, mate prioritization, the shortest mate winning at every level and in maximum mode, a mating move landing with no pause, engine move selection, cancellation of worker searches, and the level-scaled error model (rate, position sharpness, unranked legal moves, hanging-piece weighting and mate priority).
 
 This project was built with [Lovable](https://lovable.dev).
 
