@@ -6,7 +6,7 @@ const played = (count: number) =>
   Array.from({ length: count }, (_, i) => ({ from: "a2", to: i % 2 ? "a3" : "a4" }));
 
 describe("human think pause", () => {
-  it("stays under a second for every level and position type", () => {
+  it("keeps every reply well under a third of a second", () => {
     for (const rating of [800, 1000, 1200, 1600, 2000, 2400, 2800]) {
       for (const plies of [0, 4, 10, 24, 60]) {
         for (const random of [0, 0.5, 0.999]) {
@@ -17,8 +17,8 @@ describe("human think pause", () => {
             rating,
             random: () => random,
           });
-          expect(pause).toBeGreaterThanOrEqual(150);
-          expect(pause).toBeLessThanOrEqual(900);
+          expect(pause).toBeGreaterThanOrEqual(50);
+          expect(pause).toBeLessThanOrEqual(320);
         }
       }
     }
@@ -34,5 +34,22 @@ describe("human think pause", () => {
     });
     const quiet = humanThinkDelayMs({ ...context, fen: quietFen, move: "e2e4" });
     expect(recapture).toBeLessThan(quiet);
+  });
+
+  it("plays a mating move with no pause at all, at every level", () => {
+    const mateInOne = "7k/5ppp/8/8/8/8/8/R6K w - - 0 1";
+    for (const rating of [800, 1600, 2800]) {
+      for (const random of [0, 0.5, 0.999]) {
+        expect(
+          humanThinkDelayMs({
+            fen: mateInOne,
+            played: played(30),
+            move: "a1a8",
+            rating,
+            random: () => random,
+          }),
+        ).toBe(0);
+      }
+    }
   });
 });
