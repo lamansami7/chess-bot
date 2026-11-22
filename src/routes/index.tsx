@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import {
   conversionMove,
-  convertSearchOptions,
+  convertSearchOptionsFor,
   mateProbeOptions,
   selectEngineMove,
   shorterMate,
@@ -203,8 +203,10 @@ function Index() {
       // its whole budget in depth, because width is what stopped the level's own
       // search from seeing the shorter conversion. Anything less than decided
       // falls back to the shallow levels' short probe, and nothing runs at all in
-      // an ordinary position.
-      const convert = convertSearchOptions(result);
+      // an ordinary position. In a bare endgame that search gets a longer budget,
+      // because proving an exact king-and-queen mate needs depth the ordinary one
+      // does not always reach.
+      const convert = convertSearchOptionsFor(game.fen(), result);
       const probe = convert ? null : mateProbeOptions(rating);
       const mateSearch = convert ?? (probe && shouldProbeForMate(rating, result) ? probe : null);
       let decidedMove: string | null = null;
