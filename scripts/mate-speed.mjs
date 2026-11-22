@@ -10,8 +10,9 @@
 //           distance of the move actually played is measured afterwards on the
 //           resulting position, so a level gets no credit for a longer mate or an
 //           unrelated move.
-//   speed   milliseconds before the move appears: the level search plus the
-//           presentation pause the board adds (see src/lib/think-time.ts).
+//   speed   milliseconds before the move appears: the level search and the
+//           presentation pause the board adds (see src/lib/think-time.ts),
+//           which start together and therefore overlap.
 //
 // Positions that are not forced mates are reported and skipped rather than
 // counted as successes.
@@ -25,7 +26,12 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Chess } from "chess.js";
 import { ratingParams } from "../src/lib/humanizer.ts";
-import { mateProbeOptions, selectEngineMove, shortestMate } from "../src/lib/move-policy.ts";
+import {
+  mateProbeOptions,
+  selectEngineMove,
+  shortestMate,
+  shouldProbeForMate,
+} from "../src/lib/move-policy.ts";
 import { humanThinkDelayMs } from "../src/lib/think-time.ts";
 
 const FAST_MOVE_MS = 750; // must match src/routes/index.tsx
@@ -151,7 +157,10 @@ const POSITIONS = [
   { name: "queen + king (open)", fen: "8/8/8/3k4/8/8/8/4K1Q1 w - - 0 1" },
   { name: "queen + king (corner)", fen: "2k5/8/2K5/8/8/8/8/7Q w - - 0 1" },
   { name: "two rooks", fen: "6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1" },
-  { name: "quiet position (no mate)", fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1" },
+  {
+    name: "quiet position (no mate)",
+    fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+  },
 ];
 
 /** Forced mate distance of a position (side to move), or null. */
@@ -252,34 +261,32 @@ for (const rating of LEVELS) {
       nps: 0,
       elapsedMs: elapsed,
     });
-    // Mirrors the board: the mate probe runs first for shallow levels and the
-    // level search only happens when the probe finds nothing.
+    // Mirrors the board: the level's own search runs first, and the short mate
+    // probe only where that search found no mate and the position is decided.
     let result = null;
     let elapsed = 0;
     let probeMs = 0;
     const probe = mateProbeOptions(rating);
-    if (probe) {
+    try {
+      const found = await search(fen, {
+        multipv: params.multipv,
+        depth: params.depth,
+        movetime: FAST_MOVE_MS,
+      });
+      elapsed = found.elapsed;
+      result = toResult(found.candidates, found.elapsed);
+    } catch (error) {
+      console.log(`  ${position.name}: ${error.message}`);
+      continue;
+    }
+    if (probe && shouldProbeForMate(rating, result)) {
       const started = Date.now();
       try {
         const found = await search(fen, { ...probe });
         probeMs = Date.now() - started;
-        if (shortestMate(new Chess(fen), found)) result = toResult(found.candidates, 0);
+        if (shortestMate(new Chess(fen), found)) result = toResult(found.candidates, elapsed);
       } catch {
         probeMs = Date.now() - started;
-      }
-    }
-    if (!result) {
-      try {
-        const found = await search(fen, {
-          multipv: params.multipv,
-          depth: params.depth,
-          movetime: FAST_MOVE_MS,
-        });
-        elapsed = found.elapsed;
-        result = toResult(found.candidates, found.elapsed);
-      } catch (error) {
-        console.log(`  ${position.name}: ${error.message}`);
-        continue;
       }
     }
     const move = selectEngineMove(new Chess(fen), result, false, rating, "balanced");
@@ -295,7 +302,8 @@ for (const rating of LEVELS) {
       searchMs: elapsed,
       probeMs,
       pauseMs: pause,
-      totalMs: probeMs + elapsed + pause,
+      // The board starts the human pause with the search, so they overlap.
+      totalMs: Math.max(probeMs + elapsed, pause),
     };
     level.rows.push(row);
     if (row.fastest) level.fastest += 1;
@@ -304,7 +312,8 @@ for (const rating of LEVELS) {
     level.probeMs.push(row.probeMs);
     level.totalMs.push(row.totalMs);
   }
-  const mean = (values) => Math.round(values.reduce((a, b) => a + b, 0) / Math.max(1, values.length));
+  const mean = (values) =>
+    Math.round(values.reduce((a, b) => a + b, 0) / Math.max(1, values.length));
   const quickest = level.rows.filter((row) => row.fastest).map((row) => row.totalMs);
   const entry = {
     rating,
