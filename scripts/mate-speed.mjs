@@ -27,7 +27,7 @@ import { fileURLToPath } from "node:url";
 import { Chess } from "chess.js";
 import { ratingParams } from "../src/lib/humanizer.ts";
 import {
-  convertSearchOptions,
+  convertSearchOptionsFor,
   mateProbeOptions,
   selectEngineMove,
   shortestMate,
@@ -36,8 +36,12 @@ import {
 import { humanThinkDelayMs } from "../src/lib/think-time.ts";
 
 const FAST_MOVE_MS = 750; // must match src/routes/index.tsx
-const REFERENCE_DEPTH = 18;
-const REFERENCE_MS = 800;
+// The reference has to be stronger than the path it grades, or its "optimal" is
+// only an upper bound: a depth-18, 800 ms label called one bare king-and-queen
+// position mate in nine while every level then mated it in eight, and the script
+// scored that as a miss for being faster than the label.
+const REFERENCE_DEPTH = 30;
+const REFERENCE_MS = 3500;
 const DISTANCE_DEPTH = 16;
 const DISTANCE_MS = 600;
 
@@ -100,7 +104,13 @@ engine.stdin.write(
 await guarded(waitFor("readyok"));
 
 /** Search a position and return its candidates in MultiPV order. */
-const search = async (fen, { multipv, depth, movetime, position }) => {
+const search = async (fen, { multipv, depth, movetime, position, fresh }) => {
+  // The board's decisive search starts from an empty table, so the harness has
+  // to as well or it measures a path the app never takes.
+  if (fresh) {
+    engine.stdin.write("ucinewgame\nisready\n");
+    await guarded(waitFor("readyok"));
+  }
   const start = lines.length;
   const done = waitFor("bestmove");
   const positionCommand = position
@@ -282,7 +292,9 @@ for (const rating of LEVELS) {
     }
     // One extra look, the way the board does it: the single-line conversion
     // search in a decided position, otherwise the shallow level's short probe.
-    const convert = convertSearchOptions(result);
+    // The board asks the fen-aware variant, so a bare endgame gets the longer
+    // proof the app actually spends there rather than the general 1.2 s budget.
+    const convert = convertSearchOptionsFor(fen, result);
     const shallow = convert ? null : probe && shouldProbeForMate(rating, result) ? probe : null;
     const extra = convert ?? shallow;
     if (extra) {
@@ -307,7 +319,8 @@ for (const rating of LEVELS) {
       optimal: position.optimal,
       move,
       distance: Number.isFinite(distance) ? distance : null,
-      fastest: distance === position.optimal,
+      // Beating the reference is not a slower mate: a shorter line is the point.
+      fastest: distance <= position.optimal,
       sawMate: result.candidates.some((candidate) => candidate.mate !== null && candidate.mate > 0),
       searchMs: elapsed,
       probeMs,
