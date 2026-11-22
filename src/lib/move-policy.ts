@@ -103,8 +103,18 @@ export const MATE_CONVERT = { depth: 32, movetime: 1200 } as const;
  * depth rather than width, and it is only ever spent in a decided position with
  * at most three pieces besides the kings — the last few moves of a game that is
  * already won.
+ *
+ * The depth cap, not the clock, decides whether that proof finishes. At depth 72
+ * the search spends 5.6–8.4 s of the 9 s budget on this machine, and under a
+ * little load it ran out before proving anything: Beginner's e5 position and
+ * Master's d5 position both came back with no mate at all. The same three bare
+ * positions measured at depth 40 and 48 report the identical shortest mates as
+ * depth 72 — mate in 9, 9 and 8 — in 1.1–2.9 s, while depth 32 is not enough
+ * (mate in 11, 10 and 9). The longest bare-endgame mate is 16 moves, 31 plies,
+ * so 48 still leaves room above the requirement and the clock stays a safety
+ * net rather than the limit.
  */
-export const MATE_CONVERT_BARE = { depth: 72, movetime: 9000 } as const;
+export const MATE_CONVERT_BARE = { depth: 48, movetime: 9000 } as const;
 /** Pieces besides the kings at which the longer proof is worth its time. */
 export const MATE_CONVERT_BARE_PIECES = 3;
 
@@ -114,6 +124,32 @@ function pieceCount(fen: string): number {
   for (const square of fen.split(" ")[0] ?? "") if (/[pnbrq]/i.test(square)) pieces += 1;
   return pieces;
 }
+
+/** Material lead of the side to move, in centipawns of the usual piece values. */
+function materialLead(fen: string): number {
+  const values: Record<string, number> = { p: 100, n: 320, b: 330, r: 500, q: 900 };
+  const [board = "", side = "w"] = fen.split(" ");
+  let lead = 0;
+  for (const piece of board) {
+    const value = values[piece.toLowerCase()] ?? 0;
+    if (!value) continue;
+    lead += piece === piece.toUpperCase() ? value : -value;
+  }
+  return side === "w" ? lead : -lead;
+}
+
+/**
+ * A rook or more up with at most three pieces left is won whatever the shallow
+ * search says.
+ *
+ * The conversion search was unlocked by the level's own evaluation (300 cp), and
+ * a bare king and queen against a lone king can sit under that: measured on the
+ * mate ladder, Beginner's shallow search scored it below the gate, so the deep
+ * proof never ran and the position came back with no mate at all while every
+ * other level proved mate in nine. Material that lopsided does not need an
+ * evaluation, so the budget is chosen from the board instead.
+ */
+export const MATE_CONVERT_BARE_LEAD = 400;
 
 /**
  * Longest a level may report before it is re-searched for a shorter mate.
@@ -148,7 +184,7 @@ function reportedMate(fen: string, result: EngineResult): number | null {
  */
 export function convertSearchOptions(
   result: EngineResult,
-): { depth: number; movetime: number; multipv: number } | null {
+): { depth: number; movetime: number; multipv: number; fresh: boolean } | null {
   return convertSearchOptionsFor(null, result);
 }
 
@@ -156,20 +192,28 @@ export function convertSearchOptions(
 export function convertSearchOptionsFor(
   fen: string | null,
   result: EngineResult,
-): { depth: number; movetime: number; multipv: number } | null {
+): { depth: number; movetime: number; multipv: number; fresh: boolean } | null {
   const budget =
     fen !== null && pieceCount(fen) <= MATE_CONVERT_BARE_PIECES ? MATE_CONVERT_BARE : MATE_CONVERT;
+  // The proof starts from an empty table: the level's own wide, shallow search
+  // has just filled the hash, and in a bare endgame that is enough to stop the
+  // deep search finding the mate at all (see AnalyzeOptions.fresh).
+  const ask = { ...budget, multipv: 1, fresh: true };
   const mate = fen === null ? reportedMateAny(result) : reportedMate(fen, result);
-  if (mate !== null) return mate >= MATE_CONVERT_MIN_MATE ? { ...budget, multipv: 1 } : null;
+  if (mate !== null) return mate >= MATE_CONVERT_MIN_MATE ? ask : null;
   // A mate the opponent is delivering is not a won position: nothing to convert.
   if (result.candidates.some((candidate) => candidate.mate !== null && candidate.mate < 0))
     return null;
   const score = result.candidates[0]?.scoreCp ?? null;
   // Nothing usable to go on — an empty list or a line without a score — is the
   // one case where the deeper search is the only information there is.
-  if (!result.candidates.length || score === null) return { ...budget, multipv: 1 };
+  if (!result.candidates.length || score === null) return ask;
+  // A bare endgame this lopsided is decided by the material on the board, not by
+  // a shallow evaluation that may not have seen it yet.
+  const bare = fen !== null && pieceCount(fen) <= MATE_CONVERT_BARE_PIECES;
+  if (bare && materialLead(fen) >= MATE_CONVERT_BARE_LEAD) return ask;
   if (score < MATE_CONVERT_MIN_CP) return null;
-  return { ...budget, multipv: 1 };
+  return ask;
 }
 
 /**

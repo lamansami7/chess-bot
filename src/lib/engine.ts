@@ -48,6 +48,16 @@ export type AnalyzeOptions = {
   position?: { initialFen: string; moves: string[] };
   /** Depth cap — search stops as soon as this depth completes. */
   depth: number;
+  /**
+   * Start from an empty transposition table.
+   *
+   * A decisive search inherits the wide, shallow tree the level's own search
+   * just left in the hash, and on a bare endgame that costs it the proof
+   * entirely: measured on one king-and-queen position, the same depth-48 search
+   * reported mate in 9 in 2.2 s from a clean table and got no mate at all in 9 s
+   * from the inherited one.
+   */
+  fresh?: boolean;
 };
 
 const MULTIPV = 5;
@@ -112,6 +122,7 @@ export class Engine {
       depth,
       multipv = MULTIPV,
       position,
+      fresh = false,
     } = typeof opts === "number" ? { movetime: opts, depth: 64 } : opts;
     this.stop();
     const gen = ++this.generation;
@@ -211,6 +222,7 @@ export class Engine {
           if (gen !== this.generation) return;
           this.onLine = handleLine;
           this.searching = true;
+          if (fresh) this.worker.postMessage("ucinewgame");
           this.worker.postMessage(`setoption name MultiPV value ${multipv}`);
           const positionCommand = position
             ? `position fen ${position.initialFen}${position.moves.length ? ` moves ${position.moves.join(" ")}` : ""}`

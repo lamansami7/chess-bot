@@ -138,6 +138,7 @@ describe("the search that finishes a won position", () => {
       depth: 32,
       movetime: 1200,
       multipv: 1,
+      fresh: true,
     });
     expect(convertSearchOptionsFor(MIDDLEGAME, decided(300))).not.toBeNull();
   });
@@ -148,8 +149,14 @@ describe("the search that finishes a won position", () => {
       depth: 32,
       movetime: 1200,
       multipv: 1,
+      fresh: true,
     });
-    expect(convertSearchOptionsFor(BARE, empty)).toEqual({ depth: 72, movetime: 9000, multipv: 1 });
+    expect(convertSearchOptionsFor(BARE, empty)).toEqual({
+      depth: 48,
+      movetime: 9000,
+      multipv: 1,
+      fresh: true,
+    });
     // A mate score on a move that cannot be played here must not stop the look.
     const illegalMate: EngineResult = {
       ...result("d2d4"),
@@ -159,7 +166,12 @@ describe("the search that finishes a won position", () => {
   });
 
   it("keeps the general budget for callers without a position", () => {
-    expect(convertSearchOptions(decided(400))).toEqual({ depth: 32, movetime: 1200, multipv: 1 });
+    expect(convertSearchOptions(decided(400))).toEqual({
+      depth: 32,
+      movetime: 1200,
+      multipv: 1,
+      fresh: true,
+    });
   });
 
   it("leaves an undecided position to the level's own play", () => {
@@ -174,12 +186,27 @@ describe("the search that finishes a won position", () => {
 
   it("gives a bare endgame a longer proof", () => {
     expect(convertSearchOptionsFor(BARE, decidedBare(400))).toEqual({
-      depth: 72,
+      depth: 48,
       movetime: 9000,
       multipv: 1,
+      fresh: true,
     });
     expect(convertSearchOptionsFor(BARE, decidedBare(null, 10))).not.toBeNull();
     expect(convertSearchOptionsFor(BARE, decidedBare(null, 4))).toBeNull();
+  });
+
+  it("treats a bare endgame this lopsided as decided, whatever it scores", () => {
+    // A rook or more up with at most three pieces left is won even when the
+    // shallow search has not put a number on it yet.
+    expect(convertSearchOptionsFor(BARE, decidedBare(120))).toEqual({
+      depth: 48,
+      movetime: 9000,
+      multipv: 1,
+      fresh: true,
+    });
+    // Level material is not a won endgame, so the score still has to say so.
+    const kingsOnly = "8/8/8/8/8/4k3/8/4K3 w - - 0 1";
+    expect(convertSearchOptionsFor(kingsOnly, decided(120))).toBeNull();
   });
 
   it("ignores a mate that is being delivered against it", () => {
