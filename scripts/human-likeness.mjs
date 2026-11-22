@@ -2,7 +2,7 @@
 //
 // For every preset rating this mirrors what the app does on a move: a search at
 // that level's MultiPV and depth with the shipped 750 ms budget, Maia-2's blitz
-// policy once ten plies have been played, then selectEngineMove() — the same
+// policy, then selectEngineMove() — the same
 // function the board calls. Every chosen move is then scored by Maia-2 itself,
 // conditioned on the level's rating, and against a depth-12 reference search.
 //
@@ -16,8 +16,8 @@
 // and p equal to the ceiling (the mean probability of Maia's own top move), and
 // a uniformly random legal move would have p ≈ 1/legal. Both are printed.
 //
-// Maia only influences selection from ply 10, exactly as in the app, so early
-// positions are selected by the opening heuristics even though they are scored.
+// Maia influences selection from the first move, exactly as in the app: lightly
+// while the opening runs, heavily once the middlegame starts.
 //
 // The model is the pinned Maia-2 blitz conversion; its bytes are verified here,
 // so these numbers can only come from that model. It is not an Elo estimate and
@@ -288,11 +288,8 @@ for (const rating of LEVELS) {
         nps: 0,
         elapsedMs: 0,
       };
-      // The app only consults Maia once ten plies have been played.
-      const probabilities =
-        sample.ply >= 10
-          ? sample.human.sorted.map(({ uci, p }) => ({ uci, p }))
-          : undefined;
+      // The app consults Maia on every move; the selector sets the weight.
+      const probabilities = sample.human.sorted.map(({ uci, p }) => ({ uci, p }));
       const uci = selectEngineMove(game, result, false, rating, "balanced", probabilities);
       if (!uci) continue;
       const score = await scorePlayed(sample.fen, uci, sample.reference);

@@ -3,7 +3,7 @@
 // scripts/human-likeness.mjs asks the question on isolated positions sampled
 // from a few openings. This script asks it on complete games: each preset level
 // plays itself, both sides using the shipped path — the level's MultiPV and
-// depth with the 750 ms budget, Maia-2 from ply ten, then selectEngineMove() —
+// depth with the 750 ms budget, Maia-2 from the first move, then selectEngineMove() —
 // and every move the bot makes is scored afterwards, so the numbers come from
 // positions a game forced rather than from a hand-picked sample.
 //
@@ -281,7 +281,9 @@ for (const rating of LEVELS) {
     engineTop1: 0,
     engineProb: 0,
   };
-  console.log(`\n== ${rating} (temp ${params.temperature}, window ${params.window}, depth ${params.depth}, multipv ${params.multipv}, slip ${(params.slipChance * 100).toFixed(0)}%)`);
+  console.log(
+    `\n== ${rating} (temp ${params.temperature}, window ${params.window}, depth ${params.depth}, multipv ${params.multipv}, slip ${(params.slipChance * 100).toFixed(0)}%)`,
+  );
 
   for (let g = 0; g < GAMES; g++) {
     const started = Date.now();
@@ -336,9 +338,8 @@ for (const rating of LEVELS) {
         nps: 0,
         elapsedMs: FAST_MOVE_MS,
       };
-      // The board only consults Maia once ten plies have been played.
-      const probabilities =
-        played.length >= 10 ? human.sorted.map(({ uci, p }) => ({ uci, p })) : undefined;
+      // The board consults Maia on every move; the selector sets the weight.
+      const probabilities = human.sorted.map(({ uci, p }) => ({ uci, p }));
       const uci = selectEngineMove(game, result, false, rating, "balanced", probabilities);
       if (!uci) {
         failed = true;
@@ -434,7 +435,8 @@ for (const rating of LEVELS) {
     const line = `${rating} game ${g + 1}: ${book.join(" ")} · ${ended}${
       failed ? " (stopped)" : ""
     } · ${moves} moves in ${seconds}s · top1 ${pct(top1)} top3 ${pct(top3)} p ${(
-      (100 * probSum) / Math.max(1, moves)
+      (100 * probSum) /
+      Math.max(1, moves)
     ).toFixed(0)}% acc ${(accSum / Math.max(1, moves)).toFixed(0)}%`;
     console.log(line);
     if (ended !== "unfinished" || moves > 0) {
