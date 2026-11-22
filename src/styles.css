@@ -991,11 +991,11 @@ input:focus-visible {
 
 /* In-game focus mode: the position and the moves, without analysis chrome. */
 .focus-game {
-  width: min(1060px, calc(100% - 48px));
+  width: min(1120px, calc(100% - 48px));
   min-height: 100svh;
   margin: 0 auto;
   display: grid;
-  grid-template-columns: minmax(0, 720px) minmax(210px, 280px);
+  grid-template-columns: minmax(0, 780px) minmax(210px, 280px);
   align-content: center;
   align-items: stretch;
   gap: 32px;
@@ -1100,7 +1100,7 @@ input:focus-visible {
 }
 @media (min-width: 761px) {
   .focus-game {
-    max-width: calc(min(720px, 100svh - 48px) + 312px);
+    max-width: calc(min(780px, 100svh - 48px) + 312px);
   }
 }
 @media (max-width: 760px) {
