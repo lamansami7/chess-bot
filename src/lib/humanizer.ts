@@ -22,11 +22,20 @@ export type HumanPick = {
 };
 
 // How hard the human model pulls the choice towards the moves people actually
-// play. The model's own ordering is dense in the middlegame, so after the
-// opening it leads; in the first ten moves its raw pick is noisier, so there it
-// only tips the balance inside the level's existing filters instead of deciding.
-const HUMAN_POLICY_POWER_OPENING = 1.5;
-const HUMAN_POLICY_POWER = 9;
+// play. At 1 the model nudges the engine's ranking; a higher power makes Maia's
+// ordering dominate inside the level's loss window, which is what makes the
+// *choice* human rather than merely weak. Tuned against
+// scripts/human-likeness.mjs, which scores every level's moves with Maia.
+//
+// The first twenty plies used to run at 1.5 so the curated opening preference
+// could lead there, Maia-2's raw opening picks being noisier than its
+// middlegame ones. Measured over 25 positions and 500 moves per level, that left
+// the chosen move at 77% to 93% of the probability Maia gives its own first
+// choice in the same position. At ten the same run reads 87% to 98%: the model
+// now leads from the first move and the curated preference only breaks ties
+// inside its ordering. Twenty measured 94.5% against ten's 94.8%, a run-to-run
+// difference rather than a gain, so the power stops at ten.
+const HUMAN_POLICY_POWER = 10;
 
 export const STYLE_INFO: Record<HumanStyle, { label: string; blurb: string }> = {
   balanced: { label: "Balanced", blurb: "Natural, all-round play" },
@@ -421,19 +430,10 @@ export function pickHumanMove(
   const bestScore = scoreOf(sorted[0]!);
   const { temperature, window } = ratingParams(rating);
   const sideToMove = fen.split(" ")[1] === "b" ? "b" : "w";
-  // Plies played, from the FEN: fullmove number and whose turn it is.
-  const fields = fen.split(" ");
-  const ply = (Number(fields[5] ?? 1) - 1) * 2 + (fields[1] === "b" ? 1 : 0);
-  const humanPower = ply < 20 ? HUMAN_POLICY_POWER_OPENING : HUMAN_POLICY_POWER;
   // Weaker players stick more closely to the few openings they know, so the
   // hand-curated opening preference counts for more below Expert level.
   const openingExponent = rating < 2000 ? 1.6 : 1;
 
-  // How hard the human model pulls the choice towards the moves people
-  // actually play. At 1 the model nudges the engine's ranking; a higher power
-  // makes Maia's ordering dominate inside the level's loss window, which is
-  // what makes the *choice* human rather than merely weak. Tuned against
-  // scripts/human-likeness.mjs, which scores every level's moves with Maia.
   const probabilities = new Map(
     (humanProbabilities ?? [])
       .filter(({ p }) => Number.isFinite(p) && p >= 0)
@@ -449,7 +449,7 @@ export function pickHumanMove(
       const info = inspectMove(fen, c.uci);
       const styleW = info ? styleMultiplier(info, style) : 1;
       const humanWeight = useModel
-        ? Math.pow(Math.max(probabilities.get(c.uci)! / maxProbability, 0.001), humanPower)
+        ? Math.pow(Math.max(probabilities.get(c.uci)! / maxProbability, 0.001), HUMAN_POLICY_POWER)
         : 1;
       const historyWeight = info
         ? historyMultiplier(c.uci.slice(0, 2), c.uci.slice(2, 4), info, sideToMove, history)
