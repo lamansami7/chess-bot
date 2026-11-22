@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { humanThinkDelayMs } from "./think-time";
+import { humanThinkDelayMs, withinDeadline } from "./think-time";
 
 const quietFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const played = (count: number) =>
@@ -34,6 +34,13 @@ describe("human think pause", () => {
     });
     const quiet = humanThinkDelayMs({ ...context, fen: quietFen, move: "e2e4" });
     expect(recapture).toBeLessThan(quiet);
+  });
+
+  it("never waits past the deadline for a slow value beside the search", async () => {
+    const slow = new Promise<string>((resolve) => setTimeout(() => resolve("late"), 200));
+    await expect(withinDeadline(slow, 10)).resolves.toBeUndefined();
+    await expect(withinDeadline(Promise.resolve("now"), 200)).resolves.toBe("now");
+    await expect(withinDeadline(Promise.reject(new Error("failed")), 200)).resolves.toBeUndefined();
   });
 
   it("plays a mating move with no pause at all, at every level", () => {

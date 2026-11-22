@@ -26,6 +26,25 @@ export type ThinkContext = {
 
 const span = (min: number, max: number, random: () => number) => min + (max - min) * random();
 
+/**
+ * The value of `promise`, or `undefined` once `ms` have passed.
+ *
+ * A reply may only ever be held up by the search, which is bounded by its own
+ * budget. Anything that runs beside it — the human-move model — gets a short
+ * grace past that budget and is ignored rather than waited on when it is slower,
+ * because it is a preference on top of the engine's choice, not the choice.
+ */
+export function withinDeadline<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(undefined), ms);
+    const settle = (value: T | undefined) => {
+      clearTimeout(timer);
+      resolve(value);
+    };
+    void promise.then(settle, () => settle(undefined));
+  });
+}
+
 /** True when the move ends the game by checkmate. */
 function isMatingMove(fen: string, move: string): boolean {
   try {
