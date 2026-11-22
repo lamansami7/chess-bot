@@ -15,7 +15,7 @@ import {
   Sparkles,
   Zap,
 } from "lucide-react";
-import { selectEngineMove } from "@/lib/move-policy";
+import { mateProbeOptions, selectEngineMove, shortestMate } from "@/lib/move-policy";
 import { RATING_PRESETS, ratingParams } from "@/lib/humanizer";
 import { humanThinkDelayMs } from "@/lib/think-time";
 
@@ -45,7 +45,8 @@ export const Route = createFileRoute("/")({
       { property: "og:title", content: "Move Coach — Find your next brilliant move" },
       {
         property: "og:description",
-        content: "Explore eight human-style playing levels for practice and analysis.",
+        content:
+          "Explore eight human-style playing levels for practice and analysis.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -126,6 +127,25 @@ function Index() {
       if (!eng) return;
       setThinking(true);
       const played = game.history({ verbose: true });
+      const position = {
+        initialFen: played[0]?.before ?? fen,
+        moves: played.map((move) => move.lan),
+      };
+      // A shallow level's own search can miss a mate it is a few plies short of
+      // seeing, and it is the search that decides how weak the level is. One
+      // short fixed look for a forced mate therefore runs first: if there is
+      // one, every level plays the fastest mate at once instead of playing on.
+      const probe = mateProbeOptions(rating);
+      if (probe) {
+        const found = await eng.analyze(fen, { ...probe, position }).catch(() => null);
+        if (cancelled) return;
+        const mate = found ? shortestMate(game, found) : null;
+        if (mate) {
+          setThinking(false);
+          autoPlay(mate.uci);
+          return;
+        }
+      }
       const search = eng
         .analyze(fen, {
           movetime: FAST_MOVE_MS,
@@ -134,10 +154,7 @@ function Index() {
           // not just Stockfish's top five ideas.
           multipv: ratingParams(rating).multipv,
           depth: ratingParams(rating).depth,
-          position: {
-            initialFen: played[0]?.before ?? fen,
-            moves: played.map((move) => move.lan),
-          },
+          position,
         })
         .catch(() => null);
       // Maia-2's training excludes the first ten plies; use the curated opening
