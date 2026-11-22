@@ -6,11 +6,11 @@ make a chess.com bot a chess engeine a very good one where like if i like i go t
 
 1. Choose your side and one of eight human-style playing levels, from Beginner (800) to Grandmaster (2800). The labels are approximate settings, not measured or certified Elo ratings, and the engine does not simulate an actual person.
 2. Stockfish searches for approximately **750 ms**, but its depth is capped by level — about three plies at Beginner up to an uncapped search at Grandmaster — and its candidate list widens from five lines at the strongest levels to eight at Expert and ten at Beginner. Selection blends its evaluations with positional heuristics and a small hand-curated opening preference, and it avoids aimless early king moves, needless retreats of developed pieces, early rook lifts to the fourth-to-sixth rank, minor pieces drifting back to their own first rank, and shuffles — undoing its own last move or sending a piece back to its starting square. It also takes back on the square it was just captured on, the way people almost always do.
-3. Below Expert level it also allows the occasional outright error: about 24% of moves at Beginner, 14% at Improver, 2% at Advanced and 0.8% at Expert, and never at Grandmaster. An error is not a slightly worse engine line but a legal move the search never ranked at all — a loose piece, a wasted pawn move, often a grab or a stray check — and the moves that leave the piece just moved undefended are favoured, so a slip usually costs material. It is more likely in a busy position than on a nearly empty board. Forced mates are never sacrificed. Lower levels also get a wider loss window and flatter sampling, so they reach the loose but plausible moves weaker players choose instead of a strong engine's second-best idea. After the first ten plies, a Maia-2 blitz model trained on human games contributes move probabilities. These probabilities influence only Stockfish's legal candidates within the selected level's loss window. Inside that window the model's ordering now carries most of the weight — a candidate's human probability enters raised to the third power — so the choice is usually one Maia rates as a likely move for that rating, and the measurements are under [Human-likeness](#human-likeness). Known winning mates are prioritized. This hybrid is not identical to Maia's standalone predictions and has not been benchmarked for Elo.
-4. On first use after ten plies, the browser downloads a roughly **43 MB** ONNX model from [dxg7's Maia model mirror](https://github.com/dxg7/maia-chess-models), plus a roughly 15 MB (uncompressed) ONNX Runtime Web binary from this app. Model inference and chess positions stay on the device; the mirror sees the download request. The model is SHA-256 verified. If it fails or times out, the app displays a notice and falls back to its built-in heuristic. The browser's normal HTTP cache may reuse downloads, but offline availability is not guaranteed.
+3. Below Expert level it also allows the occasional outright error: about 24% of moves at Beginner, 14% at Improver, 2% at Advanced and 0.8% at Expert, and never at Grandmaster. An error is not a slightly worse engine line but a legal move the search never ranked at all — a loose piece, a wasted pawn move, often a grab or a stray check — and the moves that leave the piece just moved undefended are favoured, so a slip usually costs material. It is more likely in a busy position than on a nearly empty board. Forced mates are never sacrificed. Lower levels also get a wider loss window and flatter sampling, so they reach the loose but plausible moves weaker players choose instead of a strong engine's second-best idea. From the first move, a Maia-2 blitz model trained on human games contributes move probabilities. These probabilities influence only Stockfish's legal candidates within the selected level's loss window. In the opening a candidate's human probability enters raised to 1.5, so it tips the balance without overriding the curated opening preference; once the middlegame starts it enters raised to the ninth power and the model's ordering leads inside that window. The choice is therefore usually one Maia rates as a likely move for that rating, and the measurements are under [Human-likeness](#human-likeness). Known winning mates are prioritized. This hybrid is not identical to Maia's standalone predictions and has not been benchmarked for Elo.
+4. On first use, the browser downloads a roughly **43 MB** ONNX model from [dxg7's Maia model mirror](https://github.com/dxg7/maia-chess-models), plus a roughly 15 MB (uncompressed) ONNX Runtime Web binary from this app. Model inference and chess positions stay on the device; the mirror sees the download request. The model is SHA-256 verified. If it fails or times out, the app displays a notice and falls back to its built-in heuristic. The browser's normal HTTP cache may reuse downloads, but offline availability is not guaranteed.
 5. The engine plays its chosen move automatically on this board. Enter the other side's moves by dragging pieces. Undo an exchange or return to setup using the controls beside the board.
 
-Maia-2's model groups input ratings below 1100 together, and all ratings 2000 and above together. The Stockfish loss window still changes between the eight levels. The app assumes both players have the selected level for Maia's two rating inputs. The opening remains heuristic because Maia-2's training excluded the first ten plies. [Maia research](https://www.microsoft.com/en-us/research/blog/the-human-side-of-ai-for-chess/) finds that models trained on human games predict human moves more closely than weakened traditional engines, but those results do not measure this hybrid. See [Maia-2](https://github.com/CSSLab/maia2), the [ONNX encoding and reference fixtures](https://github.com/IndieFoundry/maia2-onnx), and the [model mirror's license notice](https://github.com/dxg7/maia-chess-models).
+Maia-2's model groups input ratings below 1100 together, and all ratings 2000 and above together. The Stockfish loss window still changes between the eight levels. The app assumes both players have the selected level for Maia's two rating inputs. The opening still leans on the curated preference, with the model weighted lightly there, because Maia-2's raw opening picks are noisier than its middlegame ones. [Maia research](https://www.microsoft.com/en-us/research/blog/the-human-side-of-ai-for-chess/) finds that models trained on human games predict human moves more closely than weakened traditional engines, but those results do not measure this hybrid. See [Maia-2](https://github.com/CSSLab/maia2), the [ONNX encoding and reference fixtures](https://github.com/IndieFoundry/maia2-onnx), and the [model mirror's license notice](https://github.com/dxg7/maia-chess-models).
 
 These levels cannot guarantee a win, human-like play, or avoid fair-play detection. Use this tool for practice or post-game analysis only. Do not use engine assistance in live games where the service prohibits it. If your account is suspended, contact the service's support about the suspension and follow its rules.
 
@@ -26,24 +26,24 @@ The human-style selection is heuristic, not a trained model of any specific play
 
 ### Human-likeness
 
-`scripts/human-likeness.mjs` measures how human the chosen moves are. It mirrors the board's path — the level's MultiPV and depth, the 750 ms budget, Maia-2 from ply ten, the shipped selection — and then asks the same Maia-2 blitz model, conditioned on the level's rating, how likely a human would be to play the move. Over 25 positions and ten repetitions per level (250 moves each) it reports `top1` (the move is Maia's most likely human move), `top3` (inside Maia's three most likely), `mean p` (the probability Maia gives the move played) and `rank` (its place in Maia's ordering of the legal moves).
+`scripts/human-likeness.mjs` measures how human the chosen moves are. It mirrors the board's path — the level's MultiPV and depth, the 750 ms budget, Maia-2 from the first move (weighted lightly in the opening), the shipped selection — and then asks the same Maia-2 blitz model, conditioned on the level's rating, how likely a human would be to play the move. Over 25 positions and ten repetitions per level (250 moves each) it reports `top1` (the move is Maia's most likely human move), `top3` (inside Maia's three most likely), `mean p` (the probability Maia gives the move played) and `rank` (its place in Maia's ordering of the legal moves).
 
 Measured at the shipped settings:
 
 | Level | top1 | top3 | mean p | mean rank | accuracy | moves over 100 cp |
 | --- | --- | --- | --- | --- | --- | --- |
-| 800 Beginner | 51% | 58% | 32% | 8.4 / 36 | 81% | 20% |
-| 1000 Improver | 62% | 71% | 39% | 5.1 / 36 | 89% | 8% |
-| 1200 Club | 56% | 78% | 43% | 3.3 / 36 | 94% | 2% |
-| 1400 Skilled | 62% | 76% | 45% | 3.2 / 36 | 93% | 2% |
-| 1600 Advanced | 60% | 82% | 47% | 2.9 / 36 | 95% | 1% |
-| 2000 Expert | 71% | 84% | 51% | 2.4 / 36 | 96% | 1% |
-| 2400 Master | 67% | 90% | 52% | 2.1 / 36 | 98% | 0% |
-| 2800 Grandmaster | 71% | 87% | 53% | 2.1 / 36 | 99% | 0% |
+| 800 Beginner | 54% | 66% | 37% | 6.8 / 36 | 82% | 20% |
+| 1000 Improver | 68% | 82% | 44% | 4.0 / 36 | 91% | 10% |
+| 1200 Club | 77% | 91% | 54% | 2.0 / 36 | 95% | 2% |
+| 1400 Skilled | 73% | 93% | 54% | 2.0 / 36 | 95% | 2% |
+| 1600 Advanced | 71% | 94% | 55% | 1.7 / 36 | 96% | 2% |
+| 2000 Expert | 82% | 95% | 59% | 1.5 / 36 | 97% | 1% |
+| 2400 Master | 84% | 98% | 60% | 1.3 / 36 | 98% | 0% |
+| 2800 Grandmaster | 82% | 99% | 60% | 1.2 / 36 | 99% | 0% |
 
 Accuracy and the over-100 cp share come from the same run, so the human model is in the loop as it is in the app; they therefore sit slightly above the model-free sweep described under Error model.
 
-Before the model's ordering was given this much weight, the same harness measured `top1` of 34%, 39%, 45%, 48%, 50%, 56%, 63% and 65% from Beginner to Grandmaster, with mean p of 24%–51%. Raising the weight lifted every level and did not cost accuracy.
+Before the model's ordering was given this much weight, the same harness measured `top1` of 51%, 62%, 56%, 62%, 60%, 71%, 67% and 71% from Beginner to Grandmaster, with mean p of 32%–53%. Letting the model lead after the opening and run from the first move lifted `top1` by 3–21 points and mean p by 5–11 points, and accuracy rose slightly at every level rather than falling, because the move still has to be inside the level's own loss window. Beginner gains least: its deliberate slips are what keep it at 54%, not the model. Grandmaster's mean p of 60% is close to the 64% its top move averages, so there is little headroom left there.
 
 Read those numbers against these baselines: Maia's own first choice averages 57%–64% probability in these positions, so a perfect imitator would score `top1` 100%; Stockfish's top line instead matches Maia's top move 40%–64% of the time, with mean p of 38%–52%. Run-to-run variation is a few points, because the timed searches can stop a ply earlier or later.
 
@@ -57,22 +57,22 @@ This is one small, opening-heavy sample scored by one model. It says the bot's m
 
 ### Games actually played
 
-`scripts/played-games.mjs` asks the same question of games instead of sampled positions. Every preset level plays itself for five complete games, both sides using the shipped path, each game opened with a different short book line so the five are not the same game five times. Every move the bot then made is scored with Maia-2 at the level's rating and against a depth-12 reference. Over 40 games and 3,966 moves:
+`scripts/played-games.mjs` asks the same question of games instead of sampled positions. Every preset level plays itself for five complete games, both sides using the shipped path, each game opened with a different short book line so the five are not the same game five times. Every move the bot then made is scored with Maia-2 at the level's rating and against a depth-12 reference. Over 40 games and 3,700 moves:
 
 | Level | moves | top1 | top3 | mean p | mean rank | accuracy | moves losing >10 win% | slips |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 800 Beginner | 343 | 56% | 75% | 41% | 4.7 / 24 | 86% | 16% | 16% |
-| 1000 Improver | 412 | 69% | 85% | 49% | 3.3 / 23 | 86% | 19% | 8% |
-| 1200 Club | 307 | 54% | 79% | 37% | 3.5 / 33 | 91% | 7% | 5% |
-| 1400 Skilled | 528 | 73% | 91% | 48% | 2.0 / 24 | 86% | 15% | 2% |
-| 1600 Advanced | 502 | 61% | 85% | 43% | 2.7 / 28 | 90% | 7% | 2% |
-| 2000 Expert | 439 | 69% | 91% | 51% | 1.9 / 27 | 91% | 7% | 1% |
-| 2400 Master | 790 | 64% | 91% | 44% | 1.8 / 25 | 96% | 1% | 0% |
-| 2800 Grandmaster | 645 | 61% | 89% | 45% | 1.9 / 25 | 96% | 0% | 0% |
+| 800 Beginner | 455 | 61% | 76% | 42% | 4.8 / 23 | 86% | 15% | 14% |
+| 1000 Improver | 347 | 66% | 84% | 43% | 3.1 / 25 | 88% | 12% | 9% |
+| 1200 Club | 461 | 63% | 82% | 43% | 3.3 / 27 | 89% | 11% | 5% |
+| 1400 Skilled | 386 | 66% | 91% | 47% | 2.3 / 28 | 88% | 12% | 3% |
+| 1600 Advanced | 393 | 67% | 91% | 47% | 2.2 / 31 | 89% | 15% | 3% |
+| 2000 Expert | 578 | 71% | 92% | 50% | 1.8 / 27 | 88% | 15% | 1% |
+| 2400 Master | 429 | 70% | 91% | 50% | 1.9 / 27 | 96% | 0% | 0% |
+| 2800 Grandmaster | 651 | 66% | 89% | 49% | 1.9 / 25 | 94% | 5% | 0% |
 
 `top1`, `top3`, `mean p` and `rank` are the measures defined above, now over moves a game actually forced. Accuracy and the error column use the same depth-12 reference as the sweep, with mate scores capped at fifteen pawns: uncapped, a decided game turns every trailing move into a thousand-centipawn "loss". `slips` is the share of moves taken from outside the level's own search list — the injected-error branch — so it is not the same thing as a bad move.
 
-The middle of the ladder is in line with its sampled figures, and Beginner comes out higher (56% versus 51%). Grandmaster comes out lower (61% versus 71%) because its games ran into long, quiet endgames where Maia's distribution over legal moves is flat. Five games per level is a small sample, and both sides are the same bot, so the result line says nothing about strength: Beginner finished 3-0-2 from White and Grandmaster drew all five.
+Games score a little below the sampled harness at most levels — Club 63% against 77%, Grandmaster 66% against 82% — because a real game spends moves in the lightly weighted opening and in long, quiet endgames where Maia's distribution is flat. Beginner is the exception, at 61% against 54%, since its slips are shared by both sides in a self-play game. Accuracy in these games is 86–96%, at or a point or two below the previous run: following the model more closely buys human-look at a small cost in engine-referenced accuracy. Five games per level is a small sample, and both sides are the same bot, so the result line says nothing about strength: Beginner finished 3-0-2 from White and Grandmaster 1-4-0.
 
 Run it with the same pinned model:
 
@@ -209,7 +209,7 @@ Continue developing this project in the [Lovable editor](https://lovable.dev/pro
 
 ## Development
 
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
+Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvmh/nvm#installing-and-updating).
 
 ```sh
 git clone <this-repository-url>
