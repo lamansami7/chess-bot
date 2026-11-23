@@ -48,9 +48,11 @@ describe("strong, legal final move selection", () => {
     const game = new Chess("7k/P7/6K1/8/8/8/8/8 w - - 0 1");
     expect(selectEngineMove(game, result("a7a8q"), true, 2800, "balanced")).toBe("a7a8q");
   });
-  it("probes for a mate only where the level's own search is shallower", () => {
-    expect(mateProbeOptions(800)).toEqual({ depth: 9, movetime: 250, multipv: 2 });
-    expect(mateProbeOptions(1200)).not.toBeNull();
+  it("probes for a mate only above the finishing rating and where the search is shallow", () => {
+    // Finishing a won game is a skill the bottom of the ladder does not have.
+    expect(mateProbeOptions(800)).toBeNull();
+    expect(mateProbeOptions(1200)).toBeNull();
+    expect(mateProbeOptions(1400)).toEqual({ depth: 9, movetime: 250, multipv: 2 });
     expect(mateProbeOptions(1600)).not.toBeNull();
     expect(mateProbeOptions(2000)).toBeNull();
     expect(mateProbeOptions(2800)).toBeNull();
@@ -102,8 +104,13 @@ describe("when the extra mate look is worth its time", () => {
   });
 
   it("looks where the level's own search says the position is decided", () => {
-    expect(shouldProbeForMate(1200, scored(400))).toBe(true);
+    expect(shouldProbeForMate(1400, scored(400))).toBe(true);
     expect(shouldProbeForMate(1600, scored(150))).toBe(true);
+  });
+
+  it("never looks below the finishing rating, however decided the position is", () => {
+    expect(shouldProbeForMate(800, scored(900))).toBe(false);
+    expect(shouldProbeForMate(1200, scored(900))).toBe(false);
   });
 
   it("never looks when the level's own search is already deeper than the probe", () => {
@@ -112,11 +119,11 @@ describe("when the extra mate look is worth its time", () => {
   });
 
   it("skips a position whose own search already proved a mate", () => {
-    expect(shouldProbeForMate(1200, scored(null, 3))).toBe(false);
+    expect(shouldProbeForMate(1400, scored(null, 3))).toBe(false);
   });
 
   it("looks when the level's search returned nothing to score", () => {
-    expect(shouldProbeForMate(1200, { ...result("d2d4"), candidates: [] })).toBe(true);
+    expect(shouldProbeForMate(1400, { ...result("d2d4"), candidates: [] })).toBe(true);
   });
 });
 
@@ -142,6 +149,12 @@ describe("the search that finishes a won position", () => {
       fresh: true,
     });
     expect(convertSearchOptionsFor(MIDDLEGAME, decided(300))).not.toBeNull();
+  });
+
+  it("leaves a won game to the level below the finishing rating", () => {
+    expect(convertSearchOptionsFor(MIDDLEGAME, decided(900), 800)).toBeNull();
+    expect(convertSearchOptionsFor(MIDDLEGAME, decided(900), 1200)).toBeNull();
+    expect(convertSearchOptionsFor(MIDDLEGAME, decided(900), 1400)).not.toBeNull();
   });
 
   it("still looks when the level's own search scored nothing", () => {
@@ -254,11 +267,30 @@ describe("converting a won endgame", () => {
     ],
   };
 
-  it("plays the engine's own move instead of sampling a weaker one", () => {
+  it("never samples a weaker move, but may pick any move inside the slack", () => {
+    const withWeak: EngineResult = {
+      ...engineMove,
+      candidates: [
+        ...engineMove.candidates,
+        { uci: "d1a1", pv: ["d1a1"], scoreCp: 240, mate: null, depth: 10, multipv: 3 },
+      ],
+    };
     for (let i = 0; i < 25; i++) {
-      expect(selectEngineMove(new Chess(wonEndgame), engineMove, false, 800, "balanced")).toBe(
-        "d1d5",
+      expect(["d1d5", "d1h5"]).toContain(
+        selectEngineMove(new Chess(wonEndgame), withWeak, false, 1600, "balanced"),
       );
+    }
+  });
+
+  it("lets the model choose which winning move to play", () => {
+    const weights = [
+      { uci: "d1d5", p: 0.1 },
+      { uci: "d1h5", p: 0.9 },
+    ];
+    for (let i = 0; i < 25; i++) {
+      expect(
+        selectEngineMove(new Chess(wonEndgame), engineMove, false, 1600, "balanced", weights),
+      ).toBe("d1h5");
     }
   });
 

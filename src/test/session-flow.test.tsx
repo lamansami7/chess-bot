@@ -115,7 +115,7 @@ describe("session setup and focused game", () => {
     expect(analyze).toHaveBeenCalledWith(expect.any(String), {
       movetime: 750,
       depth: 10,
-      multipv: 8,
+      multipv: 12,
       position: { initialFen: expect.any(String), moves: [] },
     });
 
@@ -205,13 +205,17 @@ describe("session setup and focused game", () => {
     await click("Let’s find your next move");
     expect(analyze).toHaveBeenCalledWith(
       expect.any(String),
-      expect.objectContaining({ multipv: 5 }),
+      expect.objectContaining({ multipv: 12 }),
     );
     expect(selectMove).toHaveBeenCalled();
     // The human model runs from the first move, so a prediction may ride along.
     expect(selectMove.mock.lastCall?.slice(2, 5)).toEqual([false, 2800, "balanced"]);
   });
   it("uses human model predictions from the first move and keeps the position history", async () => {
+    // A slip is a genuine 0.8%-per-move chance at this level, so the whole game
+    // is played with one fixed roll: without it this test fails once in a while
+    // on a legal move nobody predicted.
+    const random = vi.spyOn(Math, "random").mockReturnValue(0.999);
     const moves = ["e2e4", "g1f3", "f1c4", "d2d3", "e1g1", "b1c3"];
     analyze.mockImplementation(async (_fen: string, options: { position: { moves: string[] } }) => {
       const uci = moves[options.position.moves.length / 2]!;
@@ -240,9 +244,11 @@ describe("session setup and focused game", () => {
     );
     expect(container.textContent).toContain("Human-move model active");
     expect(container.querySelector("tbody")?.textContent).toContain("Nc3");
+    random.mockRestore();
   });
 
   it("falls back to the engine heuristic when the human model fails", async () => {
+    const random = vi.spyOn(Math, "random").mockReturnValue(0.999);
     predict.mockRejectedValue(new Error("offline"));
     const moves = ["e2e4", "g1f3", "f1c4", "d2d3", "e1g1", "b1c3"];
     analyze.mockImplementation(async (_fen: string, options: { position: { moves: string[] } }) => {
@@ -264,6 +270,7 @@ describe("session setup and focused game", () => {
     expect(container.textContent).toContain("Human-move model unavailable");
     expect(container.querySelector("tbody")?.textContent).toContain("Nc3");
     expect(destroyMaia).toHaveBeenCalled();
+    random.mockRestore();
   });
   it("discards a late human-model result after a reset", async () => {
     let finish!: (moves: { uci: string; p: number }[]) => void;
