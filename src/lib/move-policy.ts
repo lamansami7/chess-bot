@@ -32,10 +32,25 @@ export function shortestMate(game: Chess, result: EngineResult): Candidate | nul
  */
 export const MATE_PROBE = { depth: 9, movetime: 250 } as const;
 
+/**
+ * The rating from which a level finishes a won game like a strong player.
+ *
+ * Below this the bot used to convert like a master: the extra mate probe and the
+ * single-line conversion search run at every level, so a Beginner game was
+ * decided early and cleaned up in twenty-something moves with 91% accuracy, while
+ * real players of that rating average about 83% and routinely fail to convert at
+ * all. Finishing a won game is a skill, and it is one the bottom of the ladder
+ * should not have. Below 1400 nothing extra runs: the level plays what its own
+ * shallow search and the human model give it, which is slower, looser and much
+ * closer to how a game between two 800s actually ends.
+ */
+export const MATE_CONVERT_MIN_RATING = 1400;
+
 /** Probe settings for this level, or null when its own search is already deeper. */
 export function mateProbeOptions(
   rating: number,
 ): { depth: number; movetime: number; multipv: number } | null {
+  if (rating < MATE_CONVERT_MIN_RATING) return null;
   return ratingParams(rating).depth < MATE_PROBE.depth
     ? { depth: MATE_PROBE.depth, movetime: MATE_PROBE.movetime, multipv: 2 }
     : null;
@@ -192,7 +207,10 @@ export function convertSearchOptions(
 export function convertSearchOptionsFor(
   fen: string | null,
   result: EngineResult,
+  rating = 2800,
 ): { depth: number; movetime: number; multipv: number; fresh: boolean } | null {
+  // Converting a win is a skill the bottom of the ladder does not have.
+  if (rating < MATE_CONVERT_MIN_RATING) return null;
   const budget =
     fen !== null && pieceCount(fen) <= MATE_CONVERT_BARE_PIECES ? MATE_CONVERT_BARE : MATE_CONVERT;
   // The proof starts from an empty table: the level's own wide, shallow search
@@ -281,6 +299,108 @@ export function isConversionEndgame(fen: string, result: EngineResult): boolean 
  */
 export const HUMAN_RESCUE_MIN_P = 0.25;
 
+/**
+ * How much of a decided position's advantage the model may give back.
+ *
+ * A won endgame is finished by the deep search's own move, and in games that is
+ * the largest single reason a move is not the one Maia ranks first for the
+ * rating: measured over one Club game (74 moves, Maia's pick available on every
+ * move), 10 of the 21 moves that were not her first choice came from this
+ * branch, and 17 of the 21 were moves Maia rates below 30% of her own top pick —
+ * engine conversions, not close calls. The deep search still decides whether the
+ * position is won and finds the mate; the model only chooses *which* winning
+ * move to play, and only among moves that give back at most this much.
+ *
+ * Forty was too tight to matter: at Beginner through Advanced, 172 of the 782
+ * moves that were not the model's first choice still came from this branch,
+ * because the level's shallow list usually holds only one move this close to its
+ * best. Sixty still left Beginner's measured top1 at 73% with the model's pick
+ * available on 94% of its moves, because a won position is where the shallow
+ * list's scores scatter widest and only one or two lines sit within 60 cp of the
+ * best. A hundred and twenty covers the ordinary winning alternative in a won
+ * endgame — every move inside that band is still winning — while a move that
+ * actually hands material back stays excluded.
+ */
+export const DECIDED_HUMAN_SLACK = 120;
+
+/**
+ * The model's favourite among the moves that keep a decided position won.
+ *
+ * Null when there is nothing to choose between (a single move inside the slack,
+ * or no usable scores), so the caller keeps the deep search's own move.
+ */
+export function winningHumanMove(
+  game: Chess,
+  result: EngineResult,
+  probabilities: HumanProbability[],
+  rating: number,
+  style: HumanStyle = "balanced",
+): string | null {
+  const legal = new Set(game.moves({ verbose: true }).map((move) => move.lan));
+  const candidates = result.candidates.filter((candidate) => legal.has(candidate.uci));
+  const best = candidates[0];
+  if (!best || best.scoreCp === null || best.mate !== null) return null;
+  const kept = candidates.filter(
+    (candidate) =>
+      candidate.mate === null &&
+      candidate.scoreCp !== null &&
+      best.scoreCp! - candidate.scoreCp <= DECIDED_HUMAN_SLACK,
+  );
+  if (kept.length < 2) return null;
+  const history = game.history({ verbose: true }).map((move) => ({
+    from: move.from,
+    to: move.to,
+    color: move.color,
+    captured: move.captured,
+  }));
+  const pick = pickHumanMove(
+    game.fen(),
+    kept,
+    rating,
+    style,
+    Math.random,
+    probabilities,
+    history,
+    false,
+  );
+  return pick?.uci ?? null;
+}
+
+/**
+ * The model's favourite among the moves that deliver the shortest mate found.
+ *
+ * Several moves usually mate in the same number of moves, and which one an
+ * engine lists first says nothing about which one a person would play. The
+ * distance is fixed by the caller, so this can never lengthen the mate.
+ */
+export function humanMateChoice(
+  game: Chess,
+  candidates: Candidate[],
+  probabilities: HumanProbability[],
+  distance: number,
+): string | null {
+  const legal = new Set(game.moves({ verbose: true }).map((move) => move.lan));
+  const rated = new Map(
+    probabilities.filter((entry) => Number.isFinite(entry.p)).map((entry) => [entry.uci, entry.p]),
+  );
+  const mates = candidates.filter(
+    (candidate) => candidate.mate === distance && legal.has(candidate.uci),
+  );
+  if (mates.length < 2) return null;
+  let best: Candidate | null = null;
+  let bestP = -1;
+  for (const candidate of mates) {
+    const p = rated.get(candidate.uci);
+    // A partial prediction cannot rank the moves it never scored.
+    if (p === undefined) return null;
+    if (p > bestP) {
+      bestP = p;
+      best = candidate;
+    }
+  }
+  return best?.uci ?? null;
+}
+
 export function unlistedHumanMove(
   game: Chess,
   result: EngineResult,
@@ -354,11 +474,19 @@ export function selectEngineMove(
   // Delivering mate is never left to style, rating or variety: every level
   // plays the fastest mate its search found, in maximum mode too.
   const mate = shortestMate(game, result);
-  if (mate) return mate.uci;
+  if (mate)
+    return humanMateChoice(game, candidates, humanProbabilities ?? [], mate.mate!) ?? mate.uci;
   if (maximum && finalMove) return finalMove;
-  // A decided endgame is finished with the engine's own move: the level's
-  // variety is exactly what lets a won ending run on for move after move.
-  if (isConversionEndgame(game.fen(), result)) return finalMove ?? candidates[0]?.uci ?? null;
+  // A decided endgame is finished with a winning move, not a shuffling one. The
+  // model picks among the moves that keep the win; the deep conversion search
+  // still supplies the plan when nothing else is close to it.
+  if (rating >= MATE_CONVERT_MIN_RATING && isConversionEndgame(game.fen(), result))
+    return (
+      winningHumanMove(game, result, humanProbabilities ?? [], rating) ??
+      finalMove ??
+      candidates[0]?.uci ??
+      null
+    );
   // The human tells (recaptures, no shuffling) need the recent move list.
   const history = game.history({ verbose: true }).map((move) => ({
     from: move.from,
