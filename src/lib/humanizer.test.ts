@@ -249,8 +249,14 @@ describe("human model weighting", () => {
       const rolls = Array.from({ length: 200 }, rng);
       for (const roll of rolls) {
         if (
-          pickHumanMove(START, disagreeing, 1600, "balanced", () => roll, withModel ? weights : undefined)
-            ?.uci === "b1c3"
+          pickHumanMove(
+            START,
+            disagreeing,
+            1600,
+            "balanced",
+            () => roll,
+            withModel ? weights : undefined,
+          )?.uci === "b1c3"
         )
           picked++;
       }
@@ -296,7 +302,7 @@ describe("level-dependent search width", () => {
     expect(depths[depths.length - 1]).toBeGreaterThanOrEqual(20);
   });
 
-  it("lets a beginner reach clearly worse moves while a master stays on the best line", () => {
+  it("lets a beginner reach clearly worse moves while a master stays in its window", () => {
     const candidates = [
       cand("e2e4", 60, 1),
       cand("d2d4", 20, 2),
@@ -305,15 +311,19 @@ describe("level-dependent search width", () => {
       cand("a2a3", -240, 5),
     ];
     let beginnerOffBest = 0;
-    let masterOffBest = 0;
+    const master = new Set<string>();
     for (let i = 0; i < 200; i++) {
       const roll = () => (i + 0.5) / 200;
       if (pickHumanMove(START, candidates, 800, "balanced", roll)!.uci !== "e2e4")
         beginnerOffBest++;
-      if (pickHumanMove(START, candidates, 2800, "balanced", roll)!.uci !== "e2e4") masterOffBest++;
+      master.add(pickHumanMove(START, candidates, 2800, "balanced", roll)!.uci);
     }
     expect(beginnerOffBest).toBeGreaterThan(0);
-    expect(masterOffBest).toBe(0);
+    // 2800's window is 45 cp, so d2d4 (40 cp worse) is playable and g1f3 (120 cp
+    // worse) is not: the window, not the ranking, is what a master is held to.
+    expect(master.has("g1f3")).toBe(false);
+    expect(master.has("b1c3")).toBe(false);
+    expect(master.has("a2a3")).toBe(false);
   });
 });
 
@@ -358,7 +368,7 @@ describe("level-scaled blunders", () => {
 
   it("blunders more in a busy position than in a nearly empty one", () => {
     // Seven legal moves here, about thirty in the middlegame below, so 0.06 sits
-    // between the two level-scaled chances (0.07 * 0.6 and 0.07 * ~1.1).
+    // between the two level-scaled chances (0.07 * 0.6 and 0.07 * ~1.0).
     const quiet = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 40";
     const busy = "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4";
     const roll = () => 0.06;
