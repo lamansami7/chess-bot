@@ -53,6 +53,8 @@ import {
   mateProbeOptions,
   rescuedCandidate,
   selectEngineMove,
+  humanMateChoice,
+  winningHumanMove,
   shorterMate,
   shortestMate,
   shouldProbeForMate,
@@ -368,11 +370,15 @@ for (const rating of LEVELS) {
       // prefers that this level's search never listed; then the ordinary
       // selection. Leaving the first step out is what let these games run past
       // a hundred moves and end in draws that the app would have converted.
-      const convert = convertSearchOptionsFor(fen, result);
+      const convert = convertSearchOptionsFor(fen, result, rating);
       const probe = convert ? null : mateProbeOptions(rating);
       const extra = convert ?? (probe && shouldProbeForMate(rating, result) ? probe : null);
       let decidedMove = null;
       let authoritative = false;
+      // Which part of the decision order produced the move, so a run can say
+      // where its non-human moves came from instead of guessing.
+      let branch = "pick";
+      let rescuedUci = null;
       let uci = null;
       if (extra) {
         const foundLines = await search(fen, { ...extra, position });
@@ -384,11 +390,20 @@ for (const rating of LEVELS) {
           found ? shortestMate(game, found) : null,
         );
         if (mate) {
-          uci = mate.uci;
+          uci =
+            humanMateChoice(
+              game,
+              [...result.candidates, ...(found?.candidates ?? [])],
+              probabilities,
+              mate.mate,
+            ) ?? mate.uci;
           authoritative = true;
+          branch = "mate";
         } else if (convert) {
-          decidedMove = conversionMove(game, found);
+          decidedMove =
+            winningHumanMove(game, result, probabilities, rating) ?? conversionMove(game, found);
           authoritative = decidedMove !== null;
+          if (decidedMove) branch = "decided";
         }
       }
       if (!uci && !decidedMove) {
@@ -418,10 +433,12 @@ for (const rating of LEVELS) {
             return -line.scoreCp;
           },
         );
+        rescuedUci = rescued?.uci ?? null;
         const considered = rescued
           ? { ...result, candidates: [...result.candidates, rescued] }
           : result;
         uci = selectEngineMove(game, considered, false, rating, "balanced", probabilities);
+        if (uci && uci === rescuedUci) branch = "rescue";
       }
       uci = uci ?? decidedMove;
       if (!uci) {
@@ -429,6 +446,9 @@ for (const rating of LEVELS) {
         break;
       }
       const wasSlip = !authoritative && !candidates.some((candidate) => candidate.uci === uci);
+      if (wasSlip) branch = "slip";
+
+      const reach = candidates.some((candidate) => candidate.uci === human.sorted[0].uci);
 
       let moved;
       try {
@@ -507,6 +527,8 @@ for (const rating of LEVELS) {
         winLoss: Number(winLoss.toFixed(1)),
         accuracy: Number(accuracy.toFixed(1)),
         slip: wasSlip,
+        branch,
+        reach,
       });
     }
 

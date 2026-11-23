@@ -18,7 +18,9 @@ import {
 import {
   conversionMove,
   convertSearchOptionsFor,
+  humanMateChoice,
   mateProbeOptions,
+  winningHumanMove,
   rescuedCandidate,
   selectEngineMove,
   shorterMate,
@@ -207,7 +209,7 @@ function Index() {
       // an ordinary position. In a bare endgame that search gets a longer budget,
       // because proving an exact king-and-queen mate needs depth the ordinary one
       // does not always reach.
-      const convert = convertSearchOptionsFor(game.fen(), result);
+      const convert = convertSearchOptionsFor(game.fen(), result, rating);
       const probe = convert ? null : mateProbeOptions(rating);
       const mateSearch = convert ?? (probe && shouldProbeForMate(rating, result) ? probe : null);
       let decidedMove: string | null = null;
@@ -221,14 +223,26 @@ function Index() {
           found ? shortestMate(game, found) : null,
         );
         if (mate) {
+          // Every move that mates in the same number of moves is equally fast;
+          // which one is played is the model's call, not the engine's ordering.
+          const mateMove =
+            humanMateChoice(
+              game,
+              [...result.candidates, ...(found?.candidates ?? [])],
+              probabilities ?? [],
+              mate.mate!,
+            ) ?? mate.uci;
           setThinking(false);
-          autoPlay(mate.uci);
+          autoPlay(mateMove);
           return;
         }
-        // A decided position follows the deep search's own move. Dropping back
-        // to the level's loose candidate list discarded the best line the bot had
-        // just spent its longest search on, which is what let won games run on.
-        if (convert) decidedMove = conversionMove(game, found);
+        // A decided position follows the deepest line the bot has, and the model
+        // only chooses which winning move inside that line's slack to play, so a
+        // won endgame is still finished but not in engine-shaped moves.
+        if (convert)
+          decidedMove =
+            winningHumanMove(game, result, probabilities ?? [], rating) ??
+            conversionMove(game, found);
       }
       // The model's own first choice is sometimes not in the level's list at
       // all, because its search is narrow and shallow. One short search of that

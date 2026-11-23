@@ -52,7 +52,27 @@ export type HumanPick = {
 // sometimes not in that list at all. scripts/human-likeness.mjs reports that
 // share as `reach`, and the board now rescues the missing move with one short
 // verification search (see move-policy.ts) rather than by weighting harder.
-const HUMAN_POLICY_POWER = 24;
+//
+// Twenty-four was measured on isolated positions, where the model's first choice
+// is nearly always in the list (reach 96%-100%). In whole games
+// (scripts/played-games.mjs, five games per level) it is not: the same run had
+// reach at 92%-97% for the four lowest levels but only 64%-77% of their moves
+// came out as the model's first choice, so up to 31 points were lost with the
+// right move sitting in the list. The loss is the other terms in the weight: a
+// style bonus of 1.5x or a loss term of exp(-100/145) = 0.5 still beats a
+// probability ratio of 0.9 raised to 24, which is 0.08. At sixty-four the same
+// ratio weighs 0.0012 and only true ties (within about 1%) are settled by the
+// style and history terms, which is what those terms are for.
+//
+// Sixty-four still left a measurable tail: in the same five games per level, 81
+// of Master's 125 moves that were not the model's first choice had that move in
+// the candidate list, i.e. the weights still overturned it. The cause is that the
+// human weight is the only term that can fall below one for the *chosen* move: a
+// history penalty of 0.25 on the model's pick against a style bonus of 1.5 on its
+// rival flips a 5% probability gap at sixty-four. At two hundred and fifty-six a
+// 5% gap costs a rival sixty times its own weight, so only genuine near-ties (a
+// gap under about half a percent) are still decided by the tells.
+const HUMAN_POLICY_POWER = 256;
 
 // How hard the same model pulls the *deliberate error* towards the mistakes
 // this rating actually makes.
@@ -165,14 +185,34 @@ export type MoveRecord = {
 // over a pawn down from 14% to 4%; in five self-play games accuracy went from 85%
 // to 90% and its slip rate from 19% to 7%. Improver already sat just above it, so the
 // bottom two levels are close in strength; every other anchor is untouched.
+// Accuracy, not just strength, is what the error model sets. Measured with the
+// Lichess-style formula on real Chess.com games, people average about 83% under
+// 800, 86% at 800-1200, 88% at 1200-1800 and 90%+ above — a ladder that climbs
+// about one point per hundred rating points. The bot's ladder was inverted: with
+// the error branch at 4%-7% at the bottom it scored 91.4% at Beginner, higher
+// than its Grandmaster, because playing Maia's most likely move over and over is
+// cleaner than a real 800 player's game. Widening the window alone cannot fix
+// that — the move Maia ranks first at 800 is still a sound move — so the bottom
+// of the ladder now makes the errors a person of that rating actually makes,
+// more often, while the window widening below lets the model's own move through
+// instead of being replaced by an engine move.
 const ANCHORS = [
   { rating: 800, temperature: 145, window: 280, multipv: 20, depth: 6, slipChance: 0.07 },
   { rating: 1000, temperature: 140, window: 295, multipv: 16, depth: 5, slipChance: 0.11 },
   { rating: 1200, temperature: 80, window: 190, multipv: 16, depth: 5, slipChance: 0.04 },
-  { rating: 1600, temperature: 55, window: 130, multipv: 12, depth: 7, slipChance: 0.02 },
-  { rating: 2000, temperature: 38, window: 95, multipv: 8, depth: 10, slipChance: 0.008 },
-  { rating: 2400, temperature: 20, window: 50, multipv: 5, depth: 14, slipChance: 0.002 },
-  { rating: 2800, temperature: 9, window: 25, multipv: 5, depth: 64, slipChance: 0 },
+  { rating: 1600, temperature: 55, window: 130, multipv: 16, depth: 7, slipChance: 0.02 },
+  // The top of the ladder used to ask for five lines. In games the model's
+  // first choice was then missing from the list 18%-24% of the time at Master
+  // and Grandmaster, and there it *was* the shortfall (reach 76%, top1 77%).
+  // Nine lines lifted reach to 89%-91% but left the window as the binding
+  // constraint: at Grandmaster a 25 cp window refuses any move the model likes
+  // that the search rates 26 cp worse, which in a balanced endgame is most of
+  // them — measured top1 stayed at 73% while reach rose. Twelve lines and a
+  // window wide enough to hold the model's own first choice (45 cp at 2800, 80
+  // at 2400) let the weight, not the filter, decide.
+  { rating: 2000, temperature: 38, window: 95, multipv: 12, depth: 10, slipChance: 0.008 },
+  { rating: 2400, temperature: 20, window: 80, multipv: 12, depth: 14, slipChance: 0.002 },
+  { rating: 2800, temperature: 9, window: 45, multipv: 12, depth: 64, slipChance: 0 },
 ] as const;
 
 export function ratingParams(rating: number): LevelParams {
@@ -445,6 +485,9 @@ export function pickHumanMove(
   rng: () => number = Math.random,
   humanProbabilities?: HumanProbability[],
   history: MoveRecord[] = [],
+  // A decided position is never the place for an injected error: the caller that
+  // has already proved the win turns the slip branch off.
+  allowSlip = true,
 ): HumanPick | null {
   if (!candidates.length) return null;
   const sorted = [...candidates].sort((a, b) => a.multipv - b.multipv);
@@ -532,7 +575,7 @@ export function pickHumanMove(
   const legalCount = legalMoves.length || 30;
   const complexity = Math.min(1.5, Math.max(0.6, legalCount / 30));
   const slipChance = ratingParams(rating).slipChance * complexity;
-  if (slipChance > 0 && rng() < slipChance) {
+  if (allowSlip && slipChance > 0 && rng() < slipChance) {
     const ranked = new Set(sorted.map((c) => c.uci));
     const loose = legalMoves
       .map((move) => {
