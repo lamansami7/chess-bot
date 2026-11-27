@@ -185,7 +185,7 @@ describe("session setup and focused game", () => {
   });
   it("waits for the user's move when the bot plays Black", async () => {
     await click("Start a new game");
-    await click("You move first");
+    await click("You start first");
     await click("Let’s find your next move");
     expect(analyze).not.toHaveBeenCalled();
     expect(container.querySelector("#fen")).toBeNull();
