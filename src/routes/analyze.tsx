@@ -57,6 +57,8 @@ function Analyze() {
   const [box, setBox] = useState<BoardBox | null>(null);
   const [squares, setSquares] = useState<CellGuess[]>([]);
   const [orientation, setOrientation] = useState<"white" | "black">("white");
+  /** The side the player has, once they answer. */
+  const [side, setSide] = useState<"white" | "black" | null>(null);
   const [turn, setTurn] = useState<"w" | "b">("w");
   /**
    * Whose move the player says it is.
@@ -131,6 +133,7 @@ function Analyze() {
       setPreview(canvas.toDataURL("image/png"));
       // A new screenshot is a new position, so the turn has to be asked again.
       setMover(null);
+      setSide(null);
       setTurn("w");
       const detected = detectBoardBox(image);
       applyRead(image, { box: detected });
@@ -235,10 +238,11 @@ function Analyze() {
     setLiveFen(null);
   }
 
-  function flipOrientation() {
-    if (!pixels) return;
-    const next = orientation === "white" ? "black" : "white";
+  /** Answer which side the player has; it also fixes how the board is drawn. */
+  function chooseSide(next: "white" | "black") {
+    setSide(next);
     setOrientation(next);
+    if (!pixels) return;
     applyRead(pixels, { orientation: next, ...(box ? { box } : {}) });
   }
 
@@ -249,9 +253,8 @@ function Analyze() {
    */
   function answerMover(who: "me" | "opponent") {
     if (!squares.length) return;
-    // The board is drawn from the player's side, so the side at the bottom is
-    // who they are; flipping the board below fixes the rare screenshot that is
-    // not.
+    // The board is drawn from the player's side, because the side question has
+    // already fixed the orientation.
     const mine: "w" | "b" = orientation === "white" ? "w" : "b";
     const nextTurn: "w" | "b" = who === "me" ? mine : mine === "w" ? "b" : "w";
     setMover(who);
@@ -263,7 +266,7 @@ function Analyze() {
 
   /** Play one move on the board, for whichever side is to move. */
   function playMove(from: string, to: string) {
-    if (mover === null) return false;
+    if (side === null || mover === null) return false;
     const game = new Chess(liveFen ?? fen);
     try {
       game.move({ from, to, promotion: "q" });
@@ -335,6 +338,7 @@ function Analyze() {
     endSquare: suggestion.uci.slice(2, 4),
     color: index === 0 ? "oklch(0.84 0.14 125 / 0.85)" : "oklch(0.84 0.14 125 / 0.4)",
   }));
+
   const boxStyle =
     box && pixels
       ? {
@@ -440,7 +444,38 @@ function Analyze() {
                   />
                 </div>
 
-                {mover === null ? (
+                {side === null ? (
+                  <div
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      gap: 8,
+                    }}
+                  >
+                    <h2 className="analyze-title">Which side are you playing?</h2>
+                    <div
+                      className="shot-turn-choices"
+                      role="group"
+                      aria-label="Which side are you playing?"
+                    >
+                      <button
+                        type="button"
+                        className="shot-chip"
+                        onClick={() => chooseSide("white")}
+                      >
+                        White
+                      </button>
+                      <button
+                        type="button"
+                        className="shot-chip"
+                        onClick={() => chooseSide("black")}
+                      >
+                        Black
+                      </button>
+                    </div>
+                  </div>
+                ) : mover === null ? (
                   <div
                     style={{
                       display: "flex",
@@ -591,9 +626,6 @@ function Analyze() {
                   </p>
                 )}
                 <div className="shot-actions">
-                  <button type="button" className="shot-chip" onClick={flipOrientation}>
-                    Flip board
-                  </button>
                   <label className="shot-chip inline-flex items-center gap-2">
                     <input
                       type="file"
