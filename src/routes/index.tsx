@@ -477,7 +477,7 @@ function Index() {
                       <span className={side === "w" ? "white-king" : "black-king"}>♚</span>
                       <span>
                         <strong>{side === "w" ? "White" : "Black"}</strong>
-                        <small>{side === "w" ? "Your opponent starts first" : "You start first"}</small>
+                        <small>{side === "w" ? "You start first" : "Your opponent starts first"}</small>
                       </span>
                       {setupSide === side && <Check size={16} />}
                     </button>
