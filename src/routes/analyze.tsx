@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import { Chessboard } from "react-chessboard";
-import { ArrowLeft, ArrowRight, Crown, ImageUp, Sparkles, Upload } from "lucide-react";
+import { ArrowLeft, ArrowRight, Crown, Sparkles, Upload } from "lucide-react";
 import {
   LOW_CONFIDENCE,
   PIECE_CODES,
@@ -72,7 +72,6 @@ function Analyze() {
   const [previewFen, setPreviewFen] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [dragOver, setDragOver] = useState(false);
   const engineRef = useRef<Engine | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const boardRef = useRef<HTMLElement>(null);
@@ -357,23 +356,20 @@ function Analyze() {
       <main className="analyze-layout">
         <section className="panel analyze-stage-panel">
           <p className="eyebrow">STEP 01 — THE SCREENSHOT</p>
-          <h1 className="analyze-title">Drop in a game screenshot.</h1>
+          <h1 className="analyze-title">Upload a chess game.</h1>
 
-          {!preview ? (
-            <label
-              className={`shot-drop ${dragOver ? "drag" : ""}`}
-              onDragOver={(event) => {
-                event.preventDefault();
-                setDragOver(true);
-              }}
-              onDragLeave={() => setDragOver(false)}
-              onDrop={(event) => {
-                event.preventDefault();
-                setDragOver(false);
-                const file = event.dataTransfer.files[0];
-                if (file) void loadFile(file);
-              }}
-            >
+          <div
+            className="shot-actions"
+            onDragOver={(event) => {
+              event.preventDefault();
+            }}
+            onDrop={(event) => {
+              event.preventDefault();
+              const file = event.dataTransfer.files[0];
+              if (file) void loadFile(file);
+            }}
+          >
+            <label className="btn-primary inline-flex items-center gap-2">
               <input
                 type="file"
                 accept="image/*"
@@ -381,15 +377,18 @@ function Analyze() {
                 onChange={(event) => {
                   const file = event.target.files?.[0];
                   if (file) void loadFile(file);
+                  event.target.value = "";
                 }}
               />
-              <ImageUp size={30} />
-              <strong>Choose an image, or drop it here</strong>
-              <small>
-                PNG or JPEG · you can also paste with Ctrl/⌘ V · the board is detected for you
-              </small>
+              <Upload size={17} /> Upload
             </label>
-          ) : (
+            <p className="field-note">
+              A screenshot of a chess game, PNG or JPEG. Dropping or pasting it works too — the
+              board is read for you.
+            </p>
+          </div>
+
+          {preview && (
             <>
               <div
                 className="shot-stage"
@@ -416,23 +415,6 @@ function Analyze() {
                 Drag the square onto the board if the detection landed off, and pull its corner to
                 size it. The position is read again when you let go.
               </p>
-              <div className="shot-actions">
-                <label className="btn-ghost">
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="sr-only"
-                    onChange={(event) => {
-                      const file = event.target.files?.[0];
-                      if (file) void loadFile(file);
-                    }}
-                  />
-                  <Upload size={16} /> Another image
-                </label>
-                <button type="button" className="btn-ghost" onClick={flipOrientation}>
-                  Flip board
-                </button>
-              </div>
             </>
           )}
           {error && (
@@ -589,6 +571,13 @@ function Analyze() {
               </div>
             )}
           </div>
+          {squares.length > 0 && (
+            <div className="shot-actions">
+              <button type="button" className="shot-chip" onClick={flipOrientation}>
+                Flip board
+              </button>
+            </div>
+          )}
           {suggestions.length ? (
             <ol className="shot-suggestions">
               {suggestions.map((suggestion, index) => (
