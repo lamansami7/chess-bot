@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import { Chessboard } from "react-chessboard";
-import { ArrowLeft, ArrowRight, Crown, Upload } from "lucide-react";
+import { ArrowLeft, Crown, Upload } from "lucide-react";
 import {
   LOW_CONFIDENCE,
   PIECE_CODES,
@@ -63,8 +63,8 @@ function Analyze() {
    *
    * A screenshot says nothing about that, and everything downstream depends on
    * it: suggesting a move when the opponent is on the clock is wrong. So the
-   * reader asks once the board is up, and the answer decides the turn and
-   * whether the engine runs at all.
+   * reader asks once, as soon as the board is up, and the answer decides the
+   * turn and whether the engine runs at all.
    */
   const [mover, setMover] = useState<"me" | "opponent" | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
@@ -241,14 +241,15 @@ function Analyze() {
   }
 
   /**
-   * Answer the turn question: set the side to move, and if it is the player's
-   * move, start the suggestion straight away instead of making them press a
-   * second button.
+   * Answer the turn question once: set the side to move, and if it is the
+   * player's move, start the suggestion straight away instead of making them
+   * press another button.
    */
   function answerMover(who: "me" | "opponent") {
     if (!squares.length) return;
     // The board is drawn from the player's side, so the side at the bottom is
-    // who they are; the flip button above fixes the rare screenshot that is not.
+    // who they are; flipping the board below fixes the rare screenshot that is
+    // not.
     const mine: "w" | "b" = orientation === "white" ? "w" : "b";
     const nextTurn: "w" | "b" = who === "me" ? mine : mine === "w" ? "b" : "w";
     setMover(who);
@@ -362,7 +363,7 @@ function Analyze() {
             <h1 className="analyze-title">Upload your game.</h1>
             <p className="field-note">
               A screenshot of a chess game, PNG or JPEG. Pick it here and the same position opens on
-              a chess board.
+              a big chess board.
             </p>
             <div
               className="shot-actions"
@@ -399,96 +400,70 @@ function Analyze() {
         ) : (
           <>
             <section className="panel analyze-result-panel" ref={boardRef}>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 24, alignItems: "flex-start" }}>
-                <div
-                  style={{
-                    flex: "0 1 440px",
-                    minWidth: 280,
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 10,
-                  }}
-                >
-                  <div className="analyze-board">
-                    <Chessboard
-                      options={{
-                        position: shownFen,
-                        boardOrientation: orientation,
-                        pieces,
-                        arrows,
-                        darkSquareStyle: { backgroundColor: "var(--sq-dark)" },
-                        lightSquareStyle: { backgroundColor: "var(--sq-light)" },
-                      }}
-                    />
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  gap: 14,
+                }}
+              >
+                {mover === null ? (
+                  <div
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      gap: 8,
+                    }}
+                  >
+                    <h2 className="analyze-title">Whose turn is it?</h2>
+                    <div className="shot-turn-choices" role="group" aria-label="Whose turn is it?">
+                      <button type="button" className="shot-chip" onClick={() => answerMover("me")}>
+                        Me
+                      </button>
+                      <button
+                        type="button"
+                        className="shot-chip"
+                        onClick={() => answerMover("opponent")}
+                      >
+                        My opponent
+                      </button>
+                    </div>
                   </div>
-                  <div className="shot-actions">
-                    <button type="button" className="shot-chip" onClick={flipOrientation}>
-                      Flip board
-                    </button>
-                  </div>
+                ) : (
+                  <p className="field-note">
+                    {mover === "me"
+                      ? "Your move."
+                      : "Their move. Nothing to suggest until they play."}
+                  </p>
+                )}
+
+                <div style={{ width: "100%", maxWidth: "min(820px, 74vh)" }}>
+                  <Chessboard
+                    options={{
+                      position: shownFen,
+                      boardOrientation: orientation,
+                      pieces,
+                      arrows,
+                      darkSquareStyle: { backgroundColor: "var(--sq-dark)" },
+                      lightSquareStyle: { backgroundColor: "var(--sq-light)" },
+                    }}
+                  />
                 </div>
-                <div
-                  style={{
-                    flex: "1 1 340px",
-                    minWidth: 260,
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 12,
-                  }}
-                >
-                  <h2 className="analyze-title">Whose turn is it?</h2>
-                  <div className="shot-turn-choices" role="group" aria-label="Whose turn is it?">
-                    <button
-                      type="button"
-                      className={`shot-chip ${mover === "me" ? "on" : ""}`}
-                      aria-pressed={mover === "me"}
-                      onClick={() => answerMover("me")}
-                    >
-                      Me
-                    </button>
-                    <button
-                      type="button"
-                      className={`shot-chip ${mover === "opponent" ? "on" : ""}`}
-                      aria-pressed={mover === "opponent"}
-                      onClick={() => answerMover("opponent")}
-                    >
-                      My opponent
-                    </button>
-                  </div>
-                  {mover === null && (
-                    <p className="field-note">
-                      Tell me whose move it is and I&rsquo;ll suggest one. The board is drawn from
-                      your side — flip it if that is not you.
-                    </p>
-                  )}
-                  {mover === "me" && (
-                    <p className="field-note">
-                      Your move. The board is drawn from your side — flip it if that is not you.
-                    </p>
-                  )}
-                  {mover === "opponent" && (
-                    <p className="field-note wait">
-                      Their move. Nothing to suggest until they play — upload their next screenshot
-                      when they have moved.
-                    </p>
-                  )}
-                  {mover === "me" && (
-                    <button
-                      type="button"
-                      className="btn-primary inline-flex items-center gap-2"
-                      onClick={() => void suggest()}
-                      disabled={busy}
-                    >
-                      {busy
-                        ? "Thinking…"
-                        : suggestions.length
-                          ? "Suggest another move"
-                          : "Suggest my move"}{" "}
-                      <ArrowRight size={17} />
-                    </button>
-                  )}
-                  {suggestions.length ? (
-                    <ol className="shot-suggestions">
+
+                {error && (
+                  <p role="alert" className="focus-error">
+                    {error}
+                  </p>
+                )}
+
+                {busy && <p className="field-note">Looking at the position…</p>}
+
+                {mover === "me" &&
+                  !busy &&
+                  (suggestions.length ? (
+                    <ol className="shot-suggestions" style={{ width: "100%", maxWidth: 820 }}>
                       {suggestions.map((suggestion, index) => (
                         <li key={suggestion.uci}>
                           <button
@@ -505,20 +480,8 @@ function Analyze() {
                       ))}
                     </ol>
                   ) : (
-                    <p className="field-note">
-                      {busy
-                        ? "Looking at the position…"
-                        : mover === "opponent"
-                          ? "Your opponent is on the clock, so there is nothing to play yet."
-                          : "Answer the question and the best moves appear here. The engine runs on your device — nothing is uploaded."}
-                    </p>
-                  )}
-                  {error && (
-                    <p role="alert" className="focus-error">
-                      {error}
-                    </p>
-                  )}
-                </div>
+                    <p className="field-note">No move found for this position.</p>
+                  ))}
               </div>
             </section>
 
@@ -609,6 +572,9 @@ function Analyze() {
                   </p>
                 )}
                 <div className="shot-actions">
+                  <button type="button" className="shot-chip" onClick={flipOrientation}>
+                    Flip board
+                  </button>
                   <label className="shot-chip inline-flex items-center gap-2">
                     <input
                       type="file"
