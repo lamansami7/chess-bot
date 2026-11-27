@@ -75,6 +75,9 @@ function Analyze() {
   const [dragOver, setDragOver] = useState(false);
   const engineRef = useRef<Engine | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
+  const boardRef = useRef<HTMLElement>(null);
+  /** Counts finished reads of a new image, so the board can be brought up once. */
+  const [reads, setReads] = useState(0);
   const dragRef = useRef<{ mode: "move" | "resize"; x: number; y: number; box: BoardBox } | null>(
     null,
   );
@@ -131,10 +134,22 @@ function Analyze() {
       setTurn("w");
       const detected = detectBoardBox(image);
       applyRead(image, { box: detected });
+      setReads((count) => count + 1);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "That image could not be read.");
     }
   }
+
+  // Uploading a picture should land on the board, not on the screenshot: the
+  // board is what the whole page is about, and on a laptop it starts below the
+  // fold. Runs only for a new image, not for re-reading the same one.
+  useEffect(() => {
+    if (!reads) return;
+    const target = boardRef.current;
+    if (!target) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    target.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+  }, [reads]);
 
   // Pasting a screenshot is the fastest path when the image is already on the
   // clipboard, so it is accepted anywhere on the page.
@@ -428,8 +443,8 @@ function Analyze() {
         </section>
 
         <section className="panel analyze-check-panel">
-          <p className="eyebrow">STEP 02 — WHOSE MOVE IS IT?</p>
-          <h2 className="analyze-title">Fix the position, then tell me whose turn.</h2>
+          <p className="eyebrow">STEP 02 — CHECK THE POSITION</p>
+          <h2 className="analyze-title">Fix anything the reader got wrong.</h2>
           <p className="field-note">
             Pick a square, then pick the piece. Squares the reader was least sure about are ringed —
             they are only a guess.
@@ -479,28 +494,47 @@ function Analyze() {
                 ))}
               </div>
               <div className="shot-meta">
-                <div className="shot-turn" role="group" aria-label="Who is moving now?">
-                  <span>Who&rsquo;s moving now?</span>
-                  <div className="shot-turn-choices">
-                    <button
-                      type="button"
-                      className={`shot-chip ${mover === "me" ? "on" : ""}`}
-                      aria-pressed={mover === "me"}
-                      onClick={() => answerMover("me")}
-                    >
-                      Me
-                    </button>
-                    <button
-                      type="button"
-                      className={`shot-chip ${mover === "opponent" ? "on" : ""}`}
-                      aria-pressed={mover === "opponent"}
-                      onClick={() => answerMover("opponent")}
-                    >
-                      My opponent
-                    </button>
-                  </div>
-                </div>
                 <code className="shot-fen">{fen}</code>
+              </div>
+              {missingKings && (
+                <p className="field-note warn">
+                  A king is missing or duplicated — check the highlighted squares before asking for
+                  moves.
+                </p>
+              )}
+            </>
+          ) : (
+            <p className="field-note">Upload a screenshot and the position appears here.</p>
+          )}
+        </section>
+
+        <section className="panel analyze-result-panel" ref={boardRef}>
+          <p className="eyebrow">STEP 03 — THE BOARD</p>
+          <h2 className="analyze-title">
+            {mover === "opponent" ? "Waiting for their move." : "What to play next."}
+          </h2>
+          {squares.length > 0 && (
+            <>
+              <div className="shot-turn" role="group" aria-label="Who is moving now?">
+                <span>Who&rsquo;s moving now?</span>
+                <div className="shot-turn-choices">
+                  <button
+                    type="button"
+                    className={`shot-chip ${mover === "me" ? "on" : ""}`}
+                    aria-pressed={mover === "me"}
+                    onClick={() => answerMover("me")}
+                  >
+                    Me
+                  </button>
+                  <button
+                    type="button"
+                    className={`shot-chip ${mover === "opponent" ? "on" : ""}`}
+                    aria-pressed={mover === "opponent"}
+                    onClick={() => answerMover("opponent")}
+                  >
+                    My opponent
+                  </button>
+                </div>
               </div>
               {mover === "me" && (
                 <p className="field-note">
@@ -513,10 +547,10 @@ function Analyze() {
                   they have moved.
                 </p>
               )}
-              {missingKings && (
-                <p className="field-note warn">
-                  A king is missing or duplicated — check the highlighted squares before asking for
-                  moves.
+              {mover === null && (
+                <p className="field-note">
+                  Tell me whose move it is and I&rsquo;ll suggest one. The board is drawn from your
+                  side — flip it above if that is not you.
                 </p>
               )}
               {mover === "me" && (
@@ -534,23 +568,8 @@ function Analyze() {
                   <ArrowRight size={17} />
                 </button>
               )}
-              {mover === null && (
-                <p className="field-note">
-                  Tell me whose move it is and I&rsquo;ll suggest one. The board is drawn from your
-                  side — flip it above if that is not you.
-                </p>
-              )}
             </>
-          ) : (
-            <p className="field-note">Upload a screenshot and the position appears here.</p>
           )}
-        </section>
-
-        <section className="panel analyze-result-panel">
-          <p className="eyebrow">STEP 03 — THE MOVES</p>
-          <h2 className="analyze-title">
-            {mover === "opponent" ? "Waiting for their move." : "What to play next."}
-          </h2>
           <div className="analyze-board">
             {squares.length ? (
               <Chessboard
