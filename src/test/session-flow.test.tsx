@@ -107,10 +107,14 @@ afterEach(async () => {
 
 describe("session setup and focused game", () => {
   it("collects settings before starting, then shows only the board and both players’ moves", async () => {
-    expect(container.textContent).toContain("Which side should the bot play?");
-    expect(container.textContent).toContain("Choose a human-style level");
+    // The first screen asks what kind of session this is before any settings.
+    expect(container.textContent).toContain("Start a new game");
+    expect(container.textContent).toContain("Upload a game");
     expect(container.querySelector('[data-testid="board"]')).toBeNull();
     expect(analyze).not.toHaveBeenCalled();
+    await click("Start a new game");
+    expect(container.textContent).toContain("Which side should the bot play?");
+    expect(container.textContent).toContain("Choose a human-style level");
     await click("Let’s find your next move");
     expect(analyze).toHaveBeenCalledWith(expect.any(String), {
       movetime: 750,
@@ -164,6 +168,7 @@ describe("session setup and focused game", () => {
           finish = resolve;
         }),
     );
+    await click("Start a new game");
     await click("Let’s find your next move");
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     await click("New session");
@@ -179,6 +184,7 @@ describe("session setup and focused game", () => {
     confirm.mockRestore();
   });
   it("waits for the user's move when the bot plays Black", async () => {
+    await click("Start a new game");
     await click("You move first");
     await click("Let’s find your next move");
     expect(analyze).not.toHaveBeenCalled();
@@ -192,6 +198,7 @@ describe("session setup and focused game", () => {
     ]);
   });
   it("offers exactly eight human-style levels and selects one at a time", async () => {
+    await click("Start a new game");
     const levels = container.querySelector('[aria-label="Human-style levels"]')!;
     expect(levels.querySelectorAll("button")).toHaveLength(8);
     expect(levels.querySelectorAll('[aria-pressed="true"]')).toHaveLength(1);
@@ -224,6 +231,7 @@ describe("session setup and focused game", () => {
         candidates: [{ uci, pv: [uci], scoreCp: 0, mate: null, depth: 10, multipv: 1 }],
       };
     });
+    await click("Start a new game");
     await click("Let’s find your next move");
     for (const move of [
       "Opponent e5",
@@ -258,6 +266,7 @@ describe("session setup and focused game", () => {
         candidates: [{ uci, pv: [uci], scoreCp: 0, mate: null, depth: 10, multipv: 1 }],
       };
     });
+    await click("Start a new game");
     await click("Let’s find your next move");
     for (const move of [
       "Opponent e5",
@@ -288,6 +297,7 @@ describe("session setup and focused game", () => {
         candidates: [{ uci, pv: [uci], scoreCp: 0, mate: null, depth: 10, multipv: 1 }],
       };
     });
+    await click("Start a new game");
     await click("Let’s find your next move");
     for (const move of [
       "Opponent e5",
