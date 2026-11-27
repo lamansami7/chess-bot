@@ -69,7 +69,8 @@ function Analyze() {
   const [mover, setMover] = useState<"me" | "opponent" | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
-  const [previewFen, setPreviewFen] = useState("");
+  /** The position reached on the board after moves, when there are any. */
+  const [liveFen, setLiveFen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const engineRef = useRef<Engine | null>(null);
@@ -105,7 +106,7 @@ function Analyze() {
     setSquares(read.squares);
     setOrientation(read.orientation);
     setSuggestions([]);
-    setPreviewFen("");
+    setLiveFen(null);
     setSelected(null);
   }
 
@@ -231,6 +232,7 @@ function Analyze() {
     });
     setSelected(null);
     setSuggestions([]);
+    setLiveFen(null);
   }
 
   function flipOrientation() {
@@ -256,8 +258,33 @@ function Analyze() {
     setTurn(nextTurn);
     setSelected(null);
     setSuggestions([]);
-    setPreviewFen("");
     if (who === "me") void suggest(toFen(squares, nextTurn));
+  }
+
+  /** Play one move on the board, for whichever side is to move. */
+  function playMove(from: string, to: string) {
+    if (mover === null) return false;
+    const game = new Chess(liveFen ?? fen);
+    try {
+      game.move({ from, to, promotion: "q" });
+    } catch {
+      return false;
+    }
+    commitPosition(game);
+    return true;
+  }
+
+  /** Keep a position reached on the board, then ask for the next move. */
+  function commitPosition(game: Chess) {
+    const next = game.fen();
+    setLiveFen(next);
+    setTurn(game.turn());
+    setSuggestions([]);
+    setSelected(null);
+    const mine: "w" | "b" = orientation === "white" ? "w" : "b";
+    const nextMover: "me" | "opponent" = game.turn() === mine ? "me" : "opponent";
+    setMover(nextMover);
+    if (nextMover === "me") void suggest(next);
   }
 
   async function suggest(position: string = fen) {
@@ -293,8 +320,6 @@ function Analyze() {
         };
       });
       setSuggestions(list);
-      const first = list[0];
-      setPreviewFen(first ? applyUci(position, first.uci) : position);
     } catch (cause) {
       setError(
         cause instanceof Error ? cause.message : "The engine could not analyse this position.",
@@ -304,29 +329,12 @@ function Analyze() {
     }
   }
 
-  function applyUci(position: string, uci: string) {
-    const game = new Chess(position);
-    try {
-      game.move({
-        from: uci.slice(0, 2),
-        to: uci.slice(2, 4),
-        promotion: uci[4] || "q",
-      });
-      return game.fen();
-    } catch {
-      return position;
-    }
-  }
-
-  const shownFen = previewFen || fen;
-  const arrows =
-    suggestions.length && previewFen === applyUci(fen, suggestions[0]!.uci)
-      ? suggestions.slice(0, 2).map((suggestion, index) => ({
-          startSquare: suggestion.uci.slice(0, 2),
-          endSquare: suggestion.uci.slice(2, 4),
-          color: index === 0 ? "oklch(0.84 0.14 125 / 0.85)" : "oklch(0.84 0.14 125 / 0.4)",
-        }))
-      : [];
+  const shownFen = liveFen ?? fen;
+  const arrows = suggestions.slice(0, 2).map((suggestion, index) => ({
+    startSquare: suggestion.uci.slice(0, 2),
+    endSquare: suggestion.uci.slice(2, 4),
+    color: index === 0 ? "oklch(0.84 0.14 125 / 0.85)" : "oklch(0.84 0.14 125 / 0.4)",
+  }));
   const boxStyle =
     box && pixels
       ? {
@@ -408,6 +416,30 @@ function Analyze() {
                   gap: 14,
                 }}
               >
+                <div
+                  style={{
+                    width: "100%",
+                    maxWidth: "min(820px, 74vh)",
+                    borderRadius: 4,
+                    overflow: "hidden",
+                    boxShadow: "0 14px 50px oklch(0 0 0 / 0.2)",
+                  }}
+                >
+                  <Chessboard
+                    options={{
+                      position: shownFen,
+                      boardOrientation: orientation,
+                      onPieceDrop: ({ sourceSquare, targetSquare }) =>
+                        targetSquare ? playMove(sourceSquare, targetSquare) : false,
+                      allowDragging: mover !== null,
+                      pieces,
+                      arrows,
+                      darkSquareStyle: { backgroundColor: "var(--sq-dark)" },
+                      lightSquareStyle: { backgroundColor: "var(--sq-light)" },
+                    }}
+                  />
+                </div>
+
                 {mover === null ? (
                   <div
                     style={{
@@ -417,8 +449,8 @@ function Analyze() {
                       gap: 8,
                     }}
                   >
-                    <h2 className="analyze-title">Whose turn is it?</h2>
-                    <div className="shot-turn-choices" role="group" aria-label="Whose turn is it?">
+                    <h2 className="analyze-title">Who&rsquo;s moving?</h2>
+                    <div className="shot-turn-choices" role="group" aria-label="Who is moving?">
                       <button type="button" className="shot-chip" onClick={() => answerMover("me")}>
                         Me
                       </button>
@@ -431,32 +463,11 @@ function Analyze() {
                       </button>
                     </div>
                   </div>
-                ) : (
-                  <p className="field-note">
-                    {mover === "me"
-                      ? "Your move."
-                      : "Their move. Nothing to suggest until they play."}
+                ) : mover === "opponent" ? (
+                  <p className="field-note wait">
+                    Their move. Drag one of their pieces to play it, then I&rsquo;ll suggest yours.
                   </p>
-                )}
-
-                <div style={{ width: "100%", maxWidth: "min(820px, 74vh)" }}>
-                  <Chessboard
-                    options={{
-                      position: shownFen,
-                      boardOrientation: orientation,
-                      pieces,
-                      arrows,
-                      darkSquareStyle: { backgroundColor: "var(--sq-dark)" },
-                      lightSquareStyle: { backgroundColor: "var(--sq-light)" },
-                    }}
-                  />
-                </div>
-
-                {error && (
-                  <p role="alert" className="focus-error">
-                    {error}
-                  </p>
-                )}
+                ) : null}
 
                 {busy && <p className="field-note">Looking at the position…</p>}
 
@@ -469,7 +480,9 @@ function Analyze() {
                           <button
                             type="button"
                             className="shot-suggestion"
-                            onClick={() => setPreviewFen(applyUci(fen, suggestion.uci))}
+                            onClick={() =>
+                              playMove(suggestion.uci.slice(0, 2), suggestion.uci.slice(2, 4))
+                            }
                           >
                             <span className="shot-suggestion-rank">{index + 1}</span>
                             <strong>{suggestion.san}</strong>
@@ -482,6 +495,12 @@ function Analyze() {
                   ) : (
                     <p className="field-note">No move found for this position.</p>
                   ))}
+
+                {error && (
+                  <p role="alert" className="focus-error">
+                    {error}
+                  </p>
+                )}
               </div>
             </section>
 
@@ -564,7 +583,7 @@ function Analyze() {
                     </button>
                   ))}
                 </div>
-                <code className="shot-fen">{fen}</code>
+                <code className="shot-fen">{shownFen}</code>
                 {missingKings && (
                   <p className="field-note warn">
                     A king is missing or duplicated — check the highlighted squares before asking
