@@ -72,7 +72,24 @@ export type HumanPick = {
 // rival flips a 5% probability gap at sixty-four. At two hundred and fifty-six a
 // 5% gap costs a rival sixty times its own weight, so only genuine near-ties (a
 // gap under about half a percent) are still decided by the tells.
-const HUMAN_POLICY_POWER = 256;
+//
+// Two hundred and fifty-six maximised agreement with the model's first choice,
+// and that turned out to be the wrong target. Maia's top move carries only about
+// 57%-60% of its probability mass at these ratings, so a policy that always
+// takes it is *more* repeatable than the people the model was trained on: over
+// five games per level the board played Maia's first choice 84% of the time
+// where its own ceiling is 57%. That is also what kept the accuracy ladder above
+// a real player's — half of every level's moves lost nothing at all, and the rest
+// were either that same best move or an outright slip, with almost nothing in
+// between. People make small mistakes constantly; a bot that is either perfect
+// or blundering is the shape players notice.
+//
+// So the power is now a level setting (`policyPower` in ANCHORS): near the
+// model's own distribution at the bottom of the ladder, where a beginner really
+// does flip between two or three ideas, and steep enough at Master and
+// Grandmaster that a strong player still plays the best-looking move almost
+// every time. Sampling from the model rather than its argmax is what puts graded
+// inaccuracies back into the move list.
 
 // How hard the same model pulls the *deliberate error* towards the mistakes
 // this rating actually makes.
@@ -82,9 +99,9 @@ const HUMAN_POLICY_POWER = 256;
 // slip human in frequency but not in shape: at Improver, where one move in nine
 // is an intentional error, the slot was often filled by a move Maia rates at a
 // fraction of a percent, which is not what an 1000 player does. The exponent
-// stays below the selection power: a slip must still be a mistake, so among
-// unranked moves the model only decides *which* mistake, not whether to make
-// one.
+// stays near or below the selection power: a slip must still be a mistake, so
+// among unranked moves the model only decides *which* mistake, not whether to
+// make one.
 const SLIP_POLICY_POWER = 3;
 export const STYLE_INFO: Record<HumanStyle, { label: string; blurb: string }> = {
   balanced: { label: "Balanced", blurb: "Natural, all-round play" },
@@ -139,6 +156,13 @@ export type LevelParams = {
   depth: number;
   /** Chance per move of an outright error instead of a slightly worse move. */
   slipChance: number;
+  /**
+   * How sharply the model's probability ordering is followed. 1 samples the
+   * model's own distribution (as unpredictable as the people it learned from);
+   * a large power always takes its first choice (far more predictable than
+   * they are).
+   */
+  policyPower: number;
 };
 
 /** Recent moves, oldest first, used for the history-dependent human tells. */
@@ -196,11 +220,51 @@ export type MoveRecord = {
 // of the ladder now makes the errors a person of that rating actually makes,
 // more often, while the window widening below lets the model's own move through
 // instead of being replaced by an engine move.
+//
+// `policyPower` follows the same idea: it is the exponent on the model's
+// probability, so it sets how far the choice spreads beyond its first pick. The
+// ladder runs from sampling the model almost literally at Beginner to taking its
+// first choice at Master and Grandmaster. `slipChance` is rebalanced against it —
+// a looser policy already produces the small and middle-sized errors a person of
+// that rating makes, so the outright-error branch no longer has to carry the
+// whole difference between the levels.
 const ANCHORS = [
-  { rating: 800, temperature: 145, window: 280, multipv: 20, depth: 6, slipChance: 0.07 },
-  { rating: 1000, temperature: 140, window: 295, multipv: 16, depth: 5, slipChance: 0.11 },
-  { rating: 1200, temperature: 80, window: 190, multipv: 16, depth: 5, slipChance: 0.04 },
-  { rating: 1600, temperature: 55, window: 130, multipv: 16, depth: 7, slipChance: 0.02 },
+  {
+    rating: 800,
+    temperature: 145,
+    window: 280,
+    multipv: 20,
+    depth: 6,
+    slipChance: 0.16,
+    policyPower: 1.5,
+  },
+  {
+    rating: 1000,
+    temperature: 140,
+    window: 295,
+    multipv: 16,
+    depth: 5,
+    slipChance: 0.05,
+    policyPower: 4,
+  },
+  {
+    rating: 1200,
+    temperature: 80,
+    window: 190,
+    multipv: 16,
+    depth: 5,
+    slipChance: 0.02,
+    policyPower: 8,
+  },
+  {
+    rating: 1600,
+    temperature: 55,
+    window: 130,
+    multipv: 16,
+    depth: 7,
+    slipChance: 0.006,
+    policyPower: 40,
+  },
   // The top of the ladder used to ask for five lines. In games the model's
   // first choice was then missing from the list 18%-24% of the time at Master
   // and Grandmaster, and there it *was* the shortfall (reach 76%, top1 77%).
@@ -210,9 +274,33 @@ const ANCHORS = [
   // them — measured top1 stayed at 73% while reach rose. Twelve lines and a
   // window wide enough to hold the model's own first choice (45 cp at 2800, 80
   // at 2400) let the weight, not the filter, decide.
-  { rating: 2000, temperature: 38, window: 95, multipv: 12, depth: 10, slipChance: 0.008 },
-  { rating: 2400, temperature: 20, window: 80, multipv: 12, depth: 14, slipChance: 0.002 },
-  { rating: 2800, temperature: 9, window: 45, multipv: 12, depth: 64, slipChance: 0 },
+  {
+    rating: 2000,
+    temperature: 38,
+    window: 95,
+    multipv: 12,
+    depth: 10,
+    slipChance: 0.003,
+    policyPower: 160,
+  },
+  {
+    rating: 2400,
+    temperature: 20,
+    window: 80,
+    multipv: 12,
+    depth: 14,
+    slipChance: 0.001,
+    policyPower: 256,
+  },
+  {
+    rating: 2800,
+    temperature: 9,
+    window: 45,
+    multipv: 12,
+    depth: 64,
+    slipChance: 0,
+    policyPower: 256,
+  },
 ] as const;
 
 export function ratingParams(rating: number): LevelParams {
@@ -228,6 +316,11 @@ export function ratingParams(rating: number): LevelParams {
         multipv: Math.round(lo.multipv + (hi.multipv - lo.multipv) * f),
         depth: Math.round(lo.depth + (hi.depth - lo.depth) * f),
         slipChance: lo.slipChance + (hi.slipChance - lo.slipChance) * f,
+        // Geometric, not linear: the power is a multiplier on a probability
+        // ratio, so halfway between 4 and 18 should be 8.5 rather than 11.
+        policyPower: Math.exp(
+          Math.log(lo.policyPower) + (Math.log(hi.policyPower) - Math.log(lo.policyPower)) * f,
+        ),
       };
     }
   }
@@ -238,6 +331,7 @@ export function ratingParams(rating: number): LevelParams {
     multipv: last.multipv,
     depth: last.depth,
     slipChance: last.slipChance,
+    policyPower: last.policyPower,
   };
 }
 
@@ -509,7 +603,7 @@ export function pickHumanMove(
     };
   }
   const bestScore = scoreOf(sorted[0]!);
-  const { temperature, window } = ratingParams(rating);
+  const { temperature, window, policyPower } = ratingParams(rating);
   const sideToMove = fen.split(" ")[1] === "b" ? "b" : "w";
   // Weaker players stick more closely to the few openings they know, so the
   // hand-curated opening preference counts for more below Expert level.
@@ -530,7 +624,7 @@ export function pickHumanMove(
       const info = inspectMove(fen, c.uci);
       const styleW = info ? styleMultiplier(info, style) : 1;
       const humanWeight = useModel
-        ? Math.pow(Math.max(probabilities.get(c.uci)! / maxProbability, 0.001), HUMAN_POLICY_POWER)
+        ? Math.pow(Math.max(probabilities.get(c.uci)! / maxProbability, 0.001), policyPower)
         : 1;
       const historyWeight = info
         ? historyMultiplier(c.uci.slice(0, 2), c.uci.slice(2, 4), info, sideToMove, history)

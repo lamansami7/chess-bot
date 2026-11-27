@@ -5,12 +5,13 @@ import { Chessboard } from "react-chessboard";
 import type { Engine } from "@/lib/engine";
 import type { MaiaEngine, HumanProbability } from "@/lib/maia";
 import {
+  ArrowLeft,
   ArrowRight,
   Check,
   Crown,
   Flag,
+  ImageUp,
   RotateCcw,
-  Settings2,
   Shield,
   Sparkles,
   Zap,
@@ -74,6 +75,9 @@ const FAST_MOVE_MS = 750;
 const MAIA_GRACE_MS = 150;
 
 function Index() {
+  // The first thing the site asks is what kind of session this is: a game you
+  // already played (a screenshot to read) or a fresh one.
+  const [mode, setMode] = useState<"choose" | "setup">("choose");
   const [setupSide, setSetupSide] = useState<Side>("w");
   const [mySide, setMySide] = useState<Side | null>(null);
   const [orientation, setOrientation] = useState<"white" | "black">("white");
@@ -416,86 +420,124 @@ function Index() {
               </span>
             </div>
           </section>
-          <section className="setup-card" aria-label="Session setup">
-            <div className="flex items-start justify-between">
-              <div>
-                <p className="eyebrow">MAKE IT YOUR GAME</p>
-                <h2>Your session, your rules.</h2>
+          {mode === "choose" ? (
+            <section className="setup-card" aria-label="Choose how to start">
+              <div className="flex items-start justify-between">
+                <div>
+                  <p className="eyebrow">FIRST MOVE</p>
+                  <h2>New game, or one you already played?</h2>
+                </div>
+                <Crown className="text-muted-foreground" size={21} />
               </div>
-              <Settings2 className="text-muted-foreground" size={21} />
-            </div>
-            <fieldset>
-              <legend>
-                <span className="step-number">01</span> Which side should the bot play?
-              </legend>
-              <div className="choice-grid two">
-                {(["w", "b"] as Side[]).map((side) => (
-                  <button
-                    key={side}
-                    aria-pressed={setupSide === side}
-                    className={`choice side-choice ${setupSide === side ? "selected" : ""}`}
-                    onClick={() => setSetupSide(side)}
-                  >
-                    <span className={side === "w" ? "white-king" : "black-king"}>♚</span>
-                    <span>
-                      <strong>{side === "w" ? "White" : "Black"}</strong>
-                      <small>{side === "w" ? "The bot moves first" : "You move first"}</small>
-                    </span>
-                    {setupSide === side && <Check size={16} />}
-                  </button>
-                ))}
-              </div>
-            </fieldset>
-            <fieldset>
-              <legend>
-                <span className="step-number">02</span> Choose a human-style level
-              </legend>
-              <div className="choice-grid two" aria-label="Human-style levels">
-                {RATING_PRESETS.map((preset) => (
-                  <button
-                    type="button"
-                    key={preset.rating}
-                    aria-pressed={rating === preset.rating}
-                    className={`choice level-choice ${rating === preset.rating ? "selected" : ""}`}
-                    onClick={() => setRating(preset.rating)}
-                  >
-                    <span>
-                      <strong>{preset.label}</strong>
-                      <small>Approx. {preset.rating}</small>
-                    </span>
-                    {rating === preset.rating && <Check size={16} />}
-                  </button>
-                ))}
+              <div className="mode-grid">
+                <button
+                  type="button"
+                  className="choice mode-choice"
+                  onClick={() => setMode("setup")}
+                >
+                  <Sparkles size={19} />
+                  <strong>Start a new game</strong>
+                  <small>Pick your side and a human-style level, then play from move one.</small>
+                </button>
+                <a href="/analyze" className="choice mode-choice">
+                  <ImageUp size={19} />
+                  <strong>Upload a game</strong>
+                  <small>
+                    Drop in a screenshot — chess.com or anywhere else — and get the next moves.
+                  </small>
+                </a>
               </div>
               <p className="field-note">
-                Eight approximate playing levels, not certified Elo ratings or a simulation of a
-                real person. The engine favors common openings, development, central play and king
-                safety. Stronger levels favor highly rated moves; no level guarantees a win.
+                Both run on your device. No account, no upload, no server.
               </p>
-            </fieldset>
-            <p className="field-note">
-              Moves are played automatically after a short pause that varies by position — a quick
-              recapture, longer when the position is sharp. From the first move, Maia-2 adds a
-              human-game-trained preference, weighted more heavily once the opening is over. The
-              first use downloads a 43 MB model from dxg7.github.io, plus a browser runtime; it runs
-              on your device. If unavailable, the built-in heuristic is used instead. Maia's rating
-              input groups all levels below 1100 together and all levels 2000 and above together;
-              the engine settings still vary by level.
-            </p>
-            <button
-              className="btn-primary start-button"
-              onClick={() => {
-                setMySide(setupSide);
-                setOrientation(setupSide === "w" ? "white" : "black");
-              }}
-            >
-              Let’s find your next move <ArrowRight size={19} />
-            </button>
-            <p className="setup-footnote">
-              <Shield size={13} /> For practice and post-game analysis only. Do not use engine
-              assistance during live games where it is prohibited.
-            </p>
-          </section>
+            </section>
+          ) : (
+            <section className="setup-card" aria-label="Session setup">
+              <div className="flex items-start justify-between">
+                <div>
+                  <p className="eyebrow">MAKE IT YOUR GAME</p>
+                  <h2>Your session, your rules.</h2>
+                </div>
+                <button type="button" className="mode-back" onClick={() => setMode("choose")}>
+                  <ArrowLeft size={15} /> Back
+                </button>
+              </div>
+              <fieldset>
+                <legend>
+                  <span className="step-number">01</span> Which side should the bot play?
+                </legend>
+                <div className="choice-grid two">
+                  {(["w", "b"] as Side[]).map((side) => (
+                    <button
+                      key={side}
+                      aria-pressed={setupSide === side}
+                      className={`choice side-choice ${setupSide === side ? "selected" : ""}`}
+                      onClick={() => setSetupSide(side)}
+                    >
+                      <span className={side === "w" ? "white-king" : "black-king"}>♚</span>
+                      <span>
+                        <strong>{side === "w" ? "White" : "Black"}</strong>
+                        <small>{side === "w" ? "The bot moves first" : "You move first"}</small>
+                      </span>
+                      {setupSide === side && <Check size={16} />}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+              <fieldset>
+                <legend>
+                  <span className="step-number">02</span> Choose a human-style level
+                </legend>
+                <div className="choice-grid two" aria-label="Human-style levels">
+                  {RATING_PRESETS.map((preset) => (
+                    <button
+                      type="button"
+                      key={preset.rating}
+                      aria-pressed={rating === preset.rating}
+                      className={`choice level-choice ${rating === preset.rating ? "selected" : ""}`}
+                      onClick={() => setRating(preset.rating)}
+                    >
+                      <span>
+                        <strong>{preset.label}</strong>
+                        <small>Approx. {preset.rating}</small>
+                      </span>
+                      {rating === preset.rating && <Check size={16} />}
+                    </button>
+                  ))}
+                </div>
+                <p className="field-note">
+                  Eight approximate playing levels, not certified Elo ratings or a simulation of a
+                  real person. The engine favors common openings, development, central play and king
+                  safety. Stronger levels favor highly rated moves; no level guarantees a win.
+                </p>
+              </fieldset>
+              <p className="field-note">
+                Moves are played automatically after a short pause that varies by position — a quick
+                recapture, longer when the position is sharp. From the first move, Maia-2 adds a
+                human-game-trained preference, weighted more heavily once the opening is over. The
+                first use downloads a 43 MB model from dxg7.github.io, plus a browser runtime; it
+                runs on your device. If unavailable, the built-in heuristic is used instead. Maia's
+                rating input groups all levels below 1100 together and all levels 2000 and above
+                together; the engine settings still vary by level.
+              </p>
+              <button
+                className="btn-primary start-button"
+                onClick={() => {
+                  setMySide(setupSide);
+                  setOrientation(setupSide === "w" ? "white" : "black");
+                }}
+              >
+                Let’s find your next move <ArrowRight size={19} />
+              </button>
+              <a href="/analyze" className="btn-ghost screenshot-link">
+                <ImageUp size={17} /> Analyse a game screenshot
+              </a>
+              <p className="setup-footnote">
+                <Shield size={13} /> For practice and post-game analysis only. Do not use engine
+                assistance during live games where it is prohibited.
+              </p>
+            </section>
+          )}
         </main>
         <footer className="studio-footer">
           <span>A little more thought. A much better move.</span>

@@ -1130,3 +1130,339 @@ input:focus-visible {
   line-height: 1.5;
   padding: 8px 12px;
 }
+
+/* Screenshot reader: upload, confirm the position, then the moves. */
+.analyze-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  color: var(--muted-foreground);
+  text-decoration: none;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 7px 12px;
+}
+.analyze-back:hover {
+  color: var(--foreground);
+  background: var(--secondary);
+}
+.analyze-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  gap: 18px;
+  width: 100%;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 18px 24px 48px;
+}
+.analyze-stage-panel,
+.analyze-check-panel,
+.analyze-result-panel {
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.analyze-result-panel {
+  grid-column: 1 / -1;
+}
+.analyze-title {
+  font-size: 20px;
+  letter-spacing: -0.5px;
+  margin: 0;
+  font-weight: 600;
+}
+.shot-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+  border: 1px dashed var(--border);
+  border-radius: 16px;
+  padding: 38px 20px;
+  cursor: pointer;
+  color: var(--muted-foreground);
+  transition:
+    border-color 0.15s,
+    background 0.15s,
+    color 0.15s;
+  min-height: 240px;
+}
+.shot-drop.drag,
+.shot-drop:hover {
+  border-color: var(--primary);
+  background: var(--secondary);
+  color: var(--foreground);
+}
+.shot-drop strong {
+  color: var(--foreground);
+  font-size: 15px;
+}
+.shot-drop small {
+  font-size: 12px;
+  max-width: 34ch;
+}
+.shot-stage {
+  position: relative;
+  user-select: none;
+  touch-action: none;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #000;
+}
+.shot-stage img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.shot-box {
+  position: absolute;
+  border: 2px solid var(--primary);
+  border-radius: 4px;
+  box-shadow: 0 0 0 9999px oklch(0 0 0 / 0.35);
+  cursor: grab;
+}
+.shot-box:active {
+  cursor: grabbing;
+}
+.shot-handle {
+  position: absolute;
+  right: -7px;
+  bottom: -7px;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: var(--primary);
+  border: 2px solid var(--background);
+  cursor: nwse-resize;
+}
+.shot-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.shot-actions label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+}
+.shot-grid {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.shot-cell {
+  position: relative;
+  aspect-ratio: 1;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.shot-cell.light {
+  background: var(--sq-light);
+}
+.shot-cell.dark {
+  background: var(--sq-dark);
+}
+.shot-cell img {
+  width: 92%;
+  height: 92%;
+  pointer-events: none;
+}
+.shot-cell.selected {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.shot-cell.unsure::after {
+  content: "";
+  position: absolute;
+  inset: 12%;
+  border: 2px dashed oklch(0.72 0.19 45);
+  border-radius: 50%;
+  pointer-events: none;
+}
+.shot-palette {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.shot-chip {
+  border: 1px solid var(--border);
+  background: var(--secondary);
+  color: var(--foreground);
+  border-radius: 8px;
+  padding: 5px 9px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.shot-chip.piece {
+  padding: 2px;
+  width: 34px;
+  height: 34px;
+}
+.shot-chip img {
+  width: 100%;
+  height: 100%;
+}
+.shot-chip:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.shot-meta {
+  display: flex;
+  gap: 12px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+.shot-meta label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.shot-meta select {
+  background: var(--secondary);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 8px;
+  font-size: 13px;
+}
+.shot-fen {
+  flex: 1 1 220px;
+  font-size: 10px;
+  color: var(--muted-foreground);
+  background: var(--secondary);
+  border-radius: 8px;
+  padding: 8px;
+  overflow-wrap: anywhere;
+}
+.field-note.warn {
+  color: oklch(0.8 0.15 60);
+}
+.analyze-board {
+  max-width: 460px;
+  width: 100%;
+}
+.analyze-board-empty {
+  display: grid;
+  place-items: center;
+  gap: 8px;
+  min-height: 260px;
+  border: 1px dashed var(--border);
+  border-radius: 14px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+.shot-suggestions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.shot-suggestion {
+  width: 100%;
+  text-align: left;
+  display: grid;
+  grid-template-columns: 22px auto 1fr;
+  grid-template-areas: "rank san eval" "rank why why";
+  gap: 2px 10px;
+  align-items: center;
+  background: var(--secondary);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  cursor: pointer;
+  color: var(--foreground);
+}
+.shot-suggestion:hover {
+  border-color: var(--primary);
+}
+.shot-suggestion-rank {
+  grid-area: rank;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.shot-suggestion strong {
+  grid-area: san;
+  font-size: 16px;
+}
+.shot-suggestion-eval {
+  grid-area: eval;
+  justify-self: end;
+  font-variant-numeric: tabular-nums;
+  color: var(--primary);
+  font-size: 13px;
+}
+.shot-suggestion small {
+  grid-area: why;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+@media (max-width: 900px) {
+  .analyze-layout {
+    grid-template-columns: 1fr;
+    padding: 14px 14px 40px;
+  }
+}
+.screenshot-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 10px;
+  text-decoration: none;
+}
+.mode-grid {
+  display: grid;
+  gap: 10px;
+  margin-top: 22px;
+}
+.mode-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  text-align: left;
+  padding: 16px 18px;
+  text-decoration: none;
+  color: inherit;
+}
+.mode-choice strong {
+  font-size: 15px;
+}
+.mode-choice small {
+  font-size: 12px;
+  color: var(--muted-foreground);
+  line-height: 1.45;
+}
+.mode-choice svg {
+  color: var(--primary);
+}
+.mode-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 5px 9px;
+  cursor: pointer;
+}
+.mode-back:hover {
+  color: var(--foreground);
+  background: var(--secondary);
+}
