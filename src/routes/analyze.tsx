@@ -267,13 +267,47 @@ function Analyze() {
   /** Play one move on the board, for whichever side is to move. */
   function playMove(from: string, to: string) {
     if (side === null || mover === null) return false;
-    const game = new Chess(liveFen ?? fen);
+    let game: Chess | null = null;
     try {
-      game.move({ from, to, promotion: "q" });
+      game = new Chess(liveFen ?? fen);
     } catch {
-      return false;
+      // Not a legal chess position, so chess.js cannot load it. Let the piece
+      // move anyway; the board has to stay usable, and a square can be fixed
+      // below.
+      game = null;
     }
-    commitPosition(game);
+    if (game) {
+      try {
+        game.move({ from, to, promotion: "q" });
+      } catch {
+        return false;
+      }
+      commitPosition(game);
+      return true;
+    }
+    return moveBrokenPosition(from, to);
+  }
+
+  /** Move a piece on a position chess.js refuses to load, so the board works. */
+  function moveBrokenPosition(from: string, to: string) {
+    const a = squares.findIndex((_, index) => squareName(index) === from);
+    const b = squares.findIndex((_, index) => squareName(index) === to);
+    if (a < 0 || b < 0) return false;
+    const piece = squares[a]?.piece;
+    if (!piece) return false;
+    const promoted =
+      piece === "wP" && to.endsWith("8") ? "wQ" : piece === "bP" && to.endsWith("1") ? "bQ" : piece;
+    const next = squares.map((cell) => ({ ...cell }));
+    next[a] = { piece: null, confidence: 1 };
+    next[b] = { piece: promoted, confidence: 1 };
+    const nextTurn: "w" | "b" = turn === "w" ? "b" : "w";
+    setSquares(next);
+    setTurn(nextTurn);
+    setLiveFen(null);
+    setSelected(null);
+    setSuggestions([]);
+    const mine: "w" | "b" = orientation === "white" ? "w" : "b";
+    setMover(nextTurn === mine ? "me" : "opponent");
     return true;
   }
 
@@ -333,6 +367,17 @@ function Analyze() {
   }
 
   const shownFen = liveFen ?? fen;
+  // A misread screenshot can leave a position chess.js will not load (a king
+  // missing, say). The board still has to work, so this decides whether moves
+  // follow the rules or are free.
+  const positionIsLegal = useMemo(() => {
+    try {
+      new Chess(shownFen);
+      return true;
+    } catch {
+      return false;
+    }
+  }, [shownFen]);
   const arrows = suggestions.slice(0, 2).map((suggestion, index) => ({
     startSquare: suggestion.uci.slice(0, 2),
     endSquare: suggestion.uci.slice(2, 4),
@@ -528,7 +573,11 @@ function Analyze() {
                       ))}
                     </ol>
                   ) : (
-                    <p className="field-note">No move found for this position.</p>
+                    <p className="field-note">
+                      {positionIsLegal
+                        ? "No move to suggest for this position. You can still move the pieces on the board."
+                        : "Something in this position is not legal chess, so there is no suggestion. You can still drag the pieces, or fix a square below."}
+                    </p>
                   ))}
 
                 {error && (
