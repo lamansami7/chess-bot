@@ -58,6 +58,15 @@ function Analyze() {
   const [squares, setSquares] = useState<CellGuess[]>([]);
   const [orientation, setOrientation] = useState<"white" | "black">("white");
   const [turn, setTurn] = useState<"w" | "b">("w");
+  /**
+   * Whose move the player says it is.
+   *
+   * A screenshot says nothing about that, and everything downstream depends on
+   * it: suggesting a move when the opponent is on the clock is wrong. So the
+   * reader asks once the board is up, and the answer decides the turn and
+   * whether the engine runs at all.
+   */
+  const [mover, setMover] = useState<"me" | "opponent" | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [previewFen, setPreviewFen] = useState("");
@@ -117,6 +126,9 @@ function Analyze() {
       const image: Pixels = { width: canvas.width, height: canvas.height, data: data.data };
       setPixels(image);
       setPreview(canvas.toDataURL("image/png"));
+      // A new screenshot is a new position, so the turn has to be asked again.
+      setMover(null);
+      setTurn("w");
       const detected = detectBoardBox(image);
       applyRead(image, { box: detected });
     } catch (cause) {
@@ -214,7 +226,26 @@ function Analyze() {
     applyRead(pixels, { orientation: next, ...(box ? { box } : {}) });
   }
 
-  async function suggest() {
+  /**
+   * Answer the turn question: set the side to move, and if it is the player's
+   * move, start the suggestion straight away instead of making them press a
+   * second button.
+   */
+  function answerMover(who: "me" | "opponent") {
+    if (!squares.length) return;
+    // The board is drawn from the player's side, so the side at the bottom is
+    // who they are; the flip button above fixes the rare screenshot that is not.
+    const mine: "w" | "b" = orientation === "white" ? "w" : "b";
+    const nextTurn: "w" | "b" = who === "me" ? mine : mine === "w" ? "b" : "w";
+    setMover(who);
+    setTurn(nextTurn);
+    setSelected(null);
+    setSuggestions([]);
+    setPreviewFen("");
+    if (who === "me") void suggest(toFen(squares, nextTurn));
+  }
+
+  async function suggest(position: string = fen) {
     if (!squares.length) return;
     setBusy(true);
     setError("");
@@ -223,9 +254,9 @@ function Analyze() {
       engineRef.current ??= new Engine();
       const engine = engineRef.current;
       await engine.ready();
-      const result = await engine.analyze(fen, { movetime: 1400, depth: 20, multipv: 3 });
+      const result = await engine.analyze(position, { movetime: 1400, depth: 20, multipv: 3 });
       const list = result.candidates.slice(0, 3).map((candidate) => {
-        const probe = new Chess(fen);
+        const probe = new Chess(position);
         let san = candidate.uci;
         try {
           san = probe.move({
@@ -243,12 +274,12 @@ function Analyze() {
             candidate.mate !== null
               ? `#${candidate.mate > 0 ? candidate.mate : `-${Math.abs(candidate.mate)}`}`
               : ((candidate.scoreCp ?? 0) / 100).toFixed(2),
-          reason: explainMove(fen, candidate.uci),
+          reason: explainMove(position, candidate.uci),
         };
       });
       setSuggestions(list);
       const first = list[0];
-      setPreviewFen(first ? applyUci(fen, first.uci) : fen);
+      setPreviewFen(first ? applyUci(position, first.uci) : position);
     } catch (cause) {
       setError(
         cause instanceof Error ? cause.message : "The engine could not analyse this position.",
@@ -397,8 +428,8 @@ function Analyze() {
         </section>
 
         <section className="panel analyze-check-panel">
-          <p className="eyebrow">STEP 02 — CHECK THE POSITION</p>
-          <h2 className="analyze-title">Fix anything the reader got wrong.</h2>
+          <p className="eyebrow">STEP 02 — WHOSE MOVE IS IT?</p>
+          <h2 className="analyze-title">Fix the position, then tell me whose turn.</h2>
           <p className="field-note">
             Pick a square, then pick the piece. Squares the reader was least sure about are ringed —
             they are only a guess.
@@ -448,35 +479,67 @@ function Analyze() {
                 ))}
               </div>
               <div className="shot-meta">
-                <label>
-                  <span>Side to move</span>
-                  <select
-                    value={turn}
-                    onChange={(event) => {
-                      setTurn(event.target.value as "w" | "b");
-                      setSuggestions([]);
-                    }}
-                  >
-                    <option value="w">White</option>
-                    <option value="b">Black</option>
-                  </select>
-                </label>
+                <div className="shot-turn" role="group" aria-label="Who is moving now?">
+                  <span>Who&rsquo;s moving now?</span>
+                  <div className="shot-turn-choices">
+                    <button
+                      type="button"
+                      className={`shot-chip ${mover === "me" ? "on" : ""}`}
+                      aria-pressed={mover === "me"}
+                      onClick={() => answerMover("me")}
+                    >
+                      Me
+                    </button>
+                    <button
+                      type="button"
+                      className={`shot-chip ${mover === "opponent" ? "on" : ""}`}
+                      aria-pressed={mover === "opponent"}
+                      onClick={() => answerMover("opponent")}
+                    >
+                      My opponent
+                    </button>
+                  </div>
+                </div>
                 <code className="shot-fen">{fen}</code>
               </div>
+              {mover === "me" && (
+                <p className="field-note">
+                  Your move. The board is drawn from your side — flip it above if that is not you.
+                </p>
+              )}
+              {mover === "opponent" && (
+                <p className="field-note wait">
+                  Their move. Nothing to suggest until they play — send the next screenshot when
+                  they have moved.
+                </p>
+              )}
               {missingKings && (
                 <p className="field-note warn">
                   A king is missing or duplicated — check the highlighted squares before asking for
                   moves.
                 </p>
               )}
-              <button
-                type="button"
-                className="btn-primary"
-                onClick={() => void suggest()}
-                disabled={busy}
-              >
-                {busy ? "Thinking…" : "Suggest moves"} <ArrowRight size={17} />
-              </button>
+              {mover === "me" && (
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={() => void suggest()}
+                  disabled={busy}
+                >
+                  {busy
+                    ? "Thinking…"
+                    : suggestions.length
+                      ? "Suggest another move"
+                      : "Suggest my move"}{" "}
+                  <ArrowRight size={17} />
+                </button>
+              )}
+              {mover === null && (
+                <p className="field-note">
+                  Tell me whose move it is and I&rsquo;ll suggest one. The board is drawn from your
+                  side — flip it above if that is not you.
+                </p>
+              )}
             </>
           ) : (
             <p className="field-note">Upload a screenshot and the position appears here.</p>
@@ -485,7 +548,9 @@ function Analyze() {
 
         <section className="panel analyze-result-panel">
           <p className="eyebrow">STEP 03 — THE MOVES</p>
-          <h2 className="analyze-title">What to play next.</h2>
+          <h2 className="analyze-title">
+            {mover === "opponent" ? "Waiting for their move." : "What to play next."}
+          </h2>
           <div className="analyze-board">
             {squares.length ? (
               <Chessboard
@@ -524,8 +589,11 @@ function Analyze() {
             </ol>
           ) : (
             <p className="field-note">
-              Confirm the position, then ask for moves. The engine runs on your device — nothing is
-              uploaded, and the image never leaves the page.
+              {busy
+                ? "Looking at the position…"
+                : mover === "opponent"
+                  ? "Your opponent is on the clock, so there is nothing to play yet. Upload the next screenshot after they move and the board is read again."
+                  : "Confirm the position, say whose move it is, and the best moves appear here. The engine runs on your device — nothing is uploaded, and the image never leaves the page."}
             </p>
           )}
         </section>
