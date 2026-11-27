@@ -10,7 +10,7 @@ import {
   Check,
   Crown,
   Flag,
-  ImageUp,
+  LayoutGrid,
   RotateCcw,
   Shield,
   Sparkles,
@@ -75,8 +75,8 @@ const FAST_MOVE_MS = 750;
 const MAIA_GRACE_MS = 150;
 
 function Index() {
-  // The first thing the site asks is what kind of session this is: a game you
-  // already played (a screenshot to read) or a fresh one.
+  // The first thing the site asks is what kind of session this is: a game
+  // against the bot, or a free board to explore.
   const [mode, setMode] = useState<"choose" | "setup">("choose");
   const [setupSide, setSetupSide] = useState<Side>("w");
   const [mySide, setMySide] = useState<Side | null>(null);
@@ -425,7 +425,7 @@ function Index() {
               <div className="flex items-start justify-between">
                 <div>
                   <p className="eyebrow">FIRST MOVE</p>
-                  <h2>New game, or one you already played?</h2>
+                  <h2>Start a game, or open a board?</h2>
                 </div>
                 <Crown className="text-muted-foreground" size={21} />
               </div>
@@ -440,10 +440,10 @@ function Index() {
                   <small>Pick your side and a human-style level, then play from move one.</small>
                 </button>
                 <a href="/analyze" className="choice mode-choice">
-                  <ImageUp size={19} />
-                  <strong>Upload a game</strong>
+                  <LayoutGrid size={19} />
+                  <strong>Open a chess board</strong>
                   <small>
-                    Drop in a screenshot — chess.com or anywhere else — and get the next moves.
+                    A big board with a suggestion for your next move. Move either side’s pieces.
                   </small>
                 </a>
               </div>
@@ -477,7 +477,9 @@ function Index() {
                       <span className={side === "w" ? "white-king" : "black-king"}>♚</span>
                       <span>
                         <strong>{side === "w" ? "White" : "Black"}</strong>
-                        <small>{side === "w" ? "You start first" : "Your opponent starts first"}</small>
+                        <small>
+                          {side === "w" ? "You start first" : "Your opponent starts first"}
+                        </small>
                       </span>
                       {setupSide === side && <Check size={16} />}
                     </button>
@@ -530,7 +532,7 @@ function Index() {
                 Let’s find your next move <ArrowRight size={19} />
               </button>
               <a href="/analyze" className="btn-ghost screenshot-link">
-                <ImageUp size={17} /> Analyse a game screenshot
+                <LayoutGrid size={17} /> Open the chess board
               </a>
               <p className="setup-footnote">
                 <Shield size={13} /> For practice and post-game analysis only. Do not use engine

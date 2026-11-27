@@ -109,7 +109,7 @@ describe("session setup and focused game", () => {
   it("collects settings before starting, then shows only the board and both players’ moves", async () => {
     // The first screen asks what kind of session this is before any settings.
     expect(container.textContent).toContain("Start a new game");
-    expect(container.textContent).toContain("Upload a game");
+    expect(container.textContent).toContain("Open a chess board");
     expect(container.querySelector('[data-testid="board"]')).toBeNull();
     expect(analyze).not.toHaveBeenCalled();
     await click("Start a new game");
