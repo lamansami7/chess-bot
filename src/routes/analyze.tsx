@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import { Chessboard } from "react-chessboard";
-import { ArrowLeft, ArrowRight, Crown, Sparkles, Upload } from "lucide-react";
+import { ArrowLeft, ArrowRight, Crown, Upload } from "lucide-react";
 import {
   LOW_CONFIDENCE,
   PIECE_CODES,
@@ -354,257 +354,279 @@ function Analyze() {
       </header>
 
       <main className="analyze-layout">
-        <section className="panel analyze-stage-panel">
-          <p className="eyebrow">STEP 01 — THE SCREENSHOT</p>
-          <h1 className="analyze-title">Upload a chess game.</h1>
-
-          <div
-            className="shot-actions"
-            onDragOver={(event) => {
-              event.preventDefault();
-            }}
-            onDrop={(event) => {
-              event.preventDefault();
-              const file = event.dataTransfer.files[0];
-              if (file) void loadFile(file);
-            }}
+        {!squares.length ? (
+          <section
+            className="panel analyze-stage-panel"
+            style={{ gridColumn: "1 / -1", width: "100%", maxWidth: 700, margin: "0 auto" }}
           >
-            <label className="btn-primary inline-flex items-center gap-2">
-              <input
-                type="file"
-                accept="image/*"
-                className="sr-only"
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  if (file) void loadFile(file);
-                  event.target.value = "";
-                }}
-              />
-              <Upload size={17} /> Upload
-            </label>
+            <h1 className="analyze-title">Upload your game.</h1>
             <p className="field-note">
-              A screenshot of a chess game, PNG or JPEG. Dropping or pasting it works too — the
-              board is read for you.
+              A screenshot of a chess game, PNG or JPEG. Pick it here and the same position opens on
+              a chess board.
             </p>
-          </div>
-
-          {preview && (
-            <>
-              <div
-                className="shot-stage"
-                ref={stageRef}
-                onPointerMove={onPointerMove}
-                onPointerUp={onPointerUp}
-              >
-                <img src={preview} alt="Uploaded game screenshot" />
-                {boxStyle && (
-                  <div
-                    className="shot-box"
-                    style={boxStyle}
-                    role="presentation"
-                    onPointerDown={(event) => onPointerDown(event, "move")}
-                  >
-                    <span
-                      className="shot-handle"
-                      onPointerDown={(event) => onPointerDown(event, "resize")}
+            <div
+              className="shot-actions"
+              onDragOver={(event) => {
+                event.preventDefault();
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                const file = event.dataTransfer.files[0];
+                if (file) void loadFile(file);
+              }}
+            >
+              <label className="btn-primary inline-flex items-center gap-2">
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="sr-only"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) void loadFile(file);
+                    event.target.value = "";
+                  }}
+                />
+                <Upload size={17} /> Upload
+              </label>
+            </div>
+            <p className="field-note">Dropping or pasting the screenshot works too.</p>
+            {error && (
+              <p role="alert" className="focus-error">
+                {error}
+              </p>
+            )}
+          </section>
+        ) : (
+          <>
+            <section className="panel analyze-result-panel" ref={boardRef}>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 24, alignItems: "flex-start" }}>
+                <div
+                  style={{
+                    flex: "0 1 440px",
+                    minWidth: 280,
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 10,
+                  }}
+                >
+                  <div className="analyze-board">
+                    <Chessboard
+                      options={{
+                        position: shownFen,
+                        boardOrientation: orientation,
+                        pieces,
+                        arrows,
+                        darkSquareStyle: { backgroundColor: "var(--sq-dark)" },
+                        lightSquareStyle: { backgroundColor: "var(--sq-light)" },
+                      }}
                     />
                   </div>
-                )}
-              </div>
-              <p className="field-note">
-                Drag the square onto the board if the detection landed off, and pull its corner to
-                size it. The position is read again when you let go.
-              </p>
-            </>
-          )}
-          {error && (
-            <p role="alert" className="focus-error">
-              {error}
-            </p>
-          )}
-        </section>
-
-        <section className="panel analyze-check-panel">
-          <p className="eyebrow">STEP 02 — CHECK THE POSITION</p>
-          <h2 className="analyze-title">Fix anything the reader got wrong.</h2>
-          <p className="field-note">
-            Pick a square, then pick the piece. Squares the reader was least sure about are ringed —
-            they are only a guess.
-          </p>
-          {squares.length ? (
-            <>
-              <div className="shot-grid" aria-label="Read position">
-                {displayOrder.map((index) => {
-                  const cell = squares[index]!;
-                  const unsure = cell.piece !== null && cell.confidence < LOW_CONFIDENCE;
-                  return (
+                  <div className="shot-actions">
+                    <button type="button" className="shot-chip" onClick={flipOrientation}>
+                      Flip board
+                    </button>
+                  </div>
+                </div>
+                <div
+                  style={{
+                    flex: "1 1 340px",
+                    minWidth: 260,
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 12,
+                  }}
+                >
+                  <h2 className="analyze-title">Whose turn is it?</h2>
+                  <div className="shot-turn-choices" role="group" aria-label="Whose turn is it?">
                     <button
                       type="button"
-                      key={squareName(index)}
-                      aria-label={`${squareName(index)}: ${cell.piece ?? "empty"}`}
-                      aria-pressed={selected === index}
-                      className={`shot-cell ${((index >> 3) + (index & 7)) % 2 === 0 ? "light" : "dark"} ${
-                        selected === index ? "selected" : ""
-                      } ${unsure ? "unsure" : ""}`}
-                      onClick={() => setSelected(index)}
+                      className={`shot-chip ${mover === "me" ? "on" : ""}`}
+                      aria-pressed={mover === "me"}
+                      onClick={() => answerMover("me")}
                     >
-                      {cell.piece && <img src={pieceSrcs[cell.piece]} alt={cell.piece} />}
+                      Me
                     </button>
-                  );
-                })}
-              </div>
-              <div className="shot-palette" aria-label="Pieces">
-                <button
-                  type="button"
-                  className="shot-chip"
-                  onClick={() => selected !== null && setSquarePiece(selected, null)}
-                  disabled={selected === null}
-                >
-                  Empty
-                </button>
-                {PIECE_CODES.map((code) => (
-                  <button
-                    type="button"
-                    key={code}
-                    className="shot-chip piece"
-                    aria-label={code}
-                    onClick={() => selected !== null && setSquarePiece(selected, code)}
-                    disabled={selected === null}
-                  >
-                    <img src={pieceSrcs[code]} alt={code} />
-                  </button>
-                ))}
-              </div>
-              <div className="shot-meta">
-                <code className="shot-fen">{fen}</code>
-              </div>
-              {missingKings && (
-                <p className="field-note warn">
-                  A king is missing or duplicated — check the highlighted squares before asking for
-                  moves.
-                </p>
-              )}
-            </>
-          ) : (
-            <p className="field-note">Upload a screenshot and the position appears here.</p>
-          )}
-        </section>
-
-        <section className="panel analyze-result-panel" ref={boardRef}>
-          <p className="eyebrow">STEP 03 — THE BOARD</p>
-          <h2 className="analyze-title">
-            {mover === "opponent" ? "Waiting for their move." : "What to play next."}
-          </h2>
-          {squares.length > 0 && (
-            <>
-              <div className="shot-turn" role="group" aria-label="Who is moving now?">
-                <span>Who&rsquo;s moving now?</span>
-                <div className="shot-turn-choices">
-                  <button
-                    type="button"
-                    className={`shot-chip ${mover === "me" ? "on" : ""}`}
-                    aria-pressed={mover === "me"}
-                    onClick={() => answerMover("me")}
-                  >
-                    Me
-                  </button>
-                  <button
-                    type="button"
-                    className={`shot-chip ${mover === "opponent" ? "on" : ""}`}
-                    aria-pressed={mover === "opponent"}
-                    onClick={() => answerMover("opponent")}
-                  >
-                    My opponent
-                  </button>
+                    <button
+                      type="button"
+                      className={`shot-chip ${mover === "opponent" ? "on" : ""}`}
+                      aria-pressed={mover === "opponent"}
+                      onClick={() => answerMover("opponent")}
+                    >
+                      My opponent
+                    </button>
+                  </div>
+                  {mover === null && (
+                    <p className="field-note">
+                      Tell me whose move it is and I&rsquo;ll suggest one. The board is drawn from
+                      your side — flip it if that is not you.
+                    </p>
+                  )}
+                  {mover === "me" && (
+                    <p className="field-note">
+                      Your move. The board is drawn from your side — flip it if that is not you.
+                    </p>
+                  )}
+                  {mover === "opponent" && (
+                    <p className="field-note wait">
+                      Their move. Nothing to suggest until they play — upload their next screenshot
+                      when they have moved.
+                    </p>
+                  )}
+                  {mover === "me" && (
+                    <button
+                      type="button"
+                      className="btn-primary inline-flex items-center gap-2"
+                      onClick={() => void suggest()}
+                      disabled={busy}
+                    >
+                      {busy
+                        ? "Thinking…"
+                        : suggestions.length
+                          ? "Suggest another move"
+                          : "Suggest my move"}{" "}
+                      <ArrowRight size={17} />
+                    </button>
+                  )}
+                  {suggestions.length ? (
+                    <ol className="shot-suggestions">
+                      {suggestions.map((suggestion, index) => (
+                        <li key={suggestion.uci}>
+                          <button
+                            type="button"
+                            className="shot-suggestion"
+                            onClick={() => setPreviewFen(applyUci(fen, suggestion.uci))}
+                          >
+                            <span className="shot-suggestion-rank">{index + 1}</span>
+                            <strong>{suggestion.san}</strong>
+                            <span className="shot-suggestion-eval">{suggestion.evalText}</span>
+                            <small>{suggestion.reason}</small>
+                          </button>
+                        </li>
+                      ))}
+                    </ol>
+                  ) : (
+                    <p className="field-note">
+                      {busy
+                        ? "Looking at the position…"
+                        : mover === "opponent"
+                          ? "Your opponent is on the clock, so there is nothing to play yet."
+                          : "Answer the question and the best moves appear here. The engine runs on your device — nothing is uploaded."}
+                    </p>
+                  )}
+                  {error && (
+                    <p role="alert" className="focus-error">
+                      {error}
+                    </p>
+                  )}
                 </div>
               </div>
-              {mover === "me" && (
-                <p className="field-note">
-                  Your move. The board is drawn from your side — flip it above if that is not you.
-                </p>
-              )}
-              {mover === "opponent" && (
-                <p className="field-note wait">
-                  Their move. Nothing to suggest until they play — send the next screenshot when
-                  they have moved.
-                </p>
-              )}
-              {mover === null && (
-                <p className="field-note">
-                  Tell me whose move it is and I&rsquo;ll suggest one. The board is drawn from your
-                  side — flip it above if that is not you.
-                </p>
-              )}
-              {mover === "me" && (
-                <button
-                  type="button"
-                  className="btn-primary"
-                  onClick={() => void suggest()}
-                  disabled={busy}
-                >
-                  {busy
-                    ? "Thinking…"
-                    : suggestions.length
-                      ? "Suggest another move"
-                      : "Suggest my move"}{" "}
-                  <ArrowRight size={17} />
-                </button>
-              )}
-            </>
-          )}
-          <div className="analyze-board">
-            {squares.length ? (
-              <Chessboard
-                options={{
-                  position: shownFen,
-                  boardOrientation: orientation,
-                  pieces,
-                  arrows,
-                  darkSquareStyle: { backgroundColor: "var(--sq-dark)" },
-                  lightSquareStyle: { backgroundColor: "var(--sq-light)" },
+            </section>
+
+            <details className="panel analyze-stage-panel analyze-result-panel">
+              <summary style={{ fontSize: 13, color: "var(--muted-foreground)" }}>
+                Something wrong? Check the screenshot and fix a square
+              </summary>
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 12,
+                  marginTop: 14,
                 }}
-              />
-            ) : (
-              <div className="analyze-board-empty">
-                <Sparkles size={22} />
-                <span>Your board will appear here.</span>
-              </div>
-            )}
-          </div>
-          {squares.length > 0 && (
-            <div className="shot-actions">
-              <button type="button" className="shot-chip" onClick={flipOrientation}>
-                Flip board
-              </button>
-            </div>
-          )}
-          {suggestions.length ? (
-            <ol className="shot-suggestions">
-              {suggestions.map((suggestion, index) => (
-                <li key={suggestion.uci}>
+              >
+                <div
+                  className="shot-stage"
+                  ref={stageRef}
+                  onPointerMove={onPointerMove}
+                  onPointerUp={onPointerUp}
+                >
+                  <img src={preview} alt="Uploaded game screenshot" />
+                  {boxStyle && (
+                    <div
+                      className="shot-box"
+                      style={boxStyle}
+                      role="presentation"
+                      onPointerDown={(event) => onPointerDown(event, "move")}
+                    >
+                      <span
+                        className="shot-handle"
+                        onPointerDown={(event) => onPointerDown(event, "resize")}
+                      />
+                    </div>
+                  )}
+                </div>
+                <p className="field-note">
+                  Drag the square onto the board if the detection landed off, and pull its corner to
+                  size it. The position is read again when you let go.
+                </p>
+                <div className="shot-grid" aria-label="Read position">
+                  {displayOrder.map((index) => {
+                    const cell = squares[index]!;
+                    const unsure = cell.piece !== null && cell.confidence < LOW_CONFIDENCE;
+                    return (
+                      <button
+                        type="button"
+                        key={squareName(index)}
+                        aria-label={`${squareName(index)}: ${cell.piece ?? "empty"}`}
+                        aria-pressed={selected === index}
+                        className={`shot-cell ${((index >> 3) + (index & 7)) % 2 === 0 ? "light" : "dark"} ${
+                          selected === index ? "selected" : ""
+                        } ${unsure ? "unsure" : ""}`}
+                        onClick={() => setSelected(index)}
+                      >
+                        {cell.piece && <img src={pieceSrcs[cell.piece]} alt={cell.piece} />}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="shot-palette" aria-label="Pieces">
                   <button
                     type="button"
-                    className="shot-suggestion"
-                    onClick={() => setPreviewFen(applyUci(fen, suggestion.uci))}
+                    className="shot-chip"
+                    onClick={() => selected !== null && setSquarePiece(selected, null)}
+                    disabled={selected === null}
                   >
-                    <span className="shot-suggestion-rank">{index + 1}</span>
-                    <strong>{suggestion.san}</strong>
-                    <span className="shot-suggestion-eval">{suggestion.evalText}</span>
-                    <small>{suggestion.reason}</small>
+                    Empty
                   </button>
-                </li>
-              ))}
-            </ol>
-          ) : (
-            <p className="field-note">
-              {busy
-                ? "Looking at the position…"
-                : mover === "opponent"
-                  ? "Your opponent is on the clock, so there is nothing to play yet. Upload the next screenshot after they move and the board is read again."
-                  : "Confirm the position, say whose move it is, and the best moves appear here. The engine runs on your device — nothing is uploaded, and the image never leaves the page."}
-            </p>
-          )}
-        </section>
+                  {PIECE_CODES.map((code) => (
+                    <button
+                      type="button"
+                      key={code}
+                      className="shot-chip piece"
+                      aria-label={code}
+                      onClick={() => selected !== null && setSquarePiece(selected, code)}
+                      disabled={selected === null}
+                    >
+                      <img src={pieceSrcs[code]} alt={code} />
+                    </button>
+                  ))}
+                </div>
+                <code className="shot-fen">{fen}</code>
+                {missingKings && (
+                  <p className="field-note warn">
+                    A king is missing or duplicated — check the highlighted squares before asking
+                    for moves.
+                  </p>
+                )}
+                <div className="shot-actions">
+                  <label className="shot-chip inline-flex items-center gap-2">
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="sr-only"
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        if (file) void loadFile(file);
+                        event.target.value = "";
+                      }}
+                    />
+                    Upload another picture
+                  </label>
+                </div>
+              </div>
+            </details>
+          </>
+        )}
       </main>
     </div>
   );
