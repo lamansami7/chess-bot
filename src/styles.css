@@ -1338,6 +1338,29 @@ input:focus-visible {
   padding: 6px 8px;
   font-size: 13px;
 }
+.shot-turn {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.shot-turn-choices {
+  display: flex;
+  gap: 6px;
+}
+.shot-turn-choices .shot-chip {
+  font-size: 13px;
+  padding: 6px 12px;
+}
+.shot-chip.on {
+  border-color: var(--primary);
+  background: color-mix(in oklch, var(--primary) 18%, var(--secondary));
+  color: var(--foreground);
+}
+.field-note.wait {
+  color: oklch(0.8 0.11 240);
+}
 .shot-fen {
   flex: 1 1 220px;
   font-size: 10px;
