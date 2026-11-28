@@ -425,7 +425,7 @@ function Index() {
               <div className="flex items-start justify-between">
                 <div>
                   <p className="eyebrow">FIRST MOVE</p>
-                  <h2>Start a game, or open a board?</h2>
+                  <h2>Start a game?</h2>
                 </div>
                 <Crown className="text-muted-foreground" size={21} />
               </div>
@@ -439,17 +439,7 @@ function Index() {
                   <strong>Start a new game</strong>
                   <small>Pick your side and a human-style level, then play from move one.</small>
                 </button>
-                <a href="/analyze" className="choice mode-choice">
-                  <LayoutGrid size={19} />
-                  <strong>Open a chess board</strong>
-                  <small>
-                    A big board with a suggestion for your next move. Move either side’s pieces.
-                  </small>
-                </a>
               </div>
-              <p className="field-note">
-                Both run on your device. No account, no sign-up, no server.
-              </p>
             </section>
           ) : (
             <section className="setup-card" aria-label="Session setup">
