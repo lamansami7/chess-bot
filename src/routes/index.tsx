@@ -448,7 +448,7 @@ function Index() {
                 </a>
               </div>
               <p className="field-note">
-                Both run on your device. No account, no upload, no server.
+                Both run on your device. No account, no sign-up, no server.
               </p>
             </section>
           ) : (
