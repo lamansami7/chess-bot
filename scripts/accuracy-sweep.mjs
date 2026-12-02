@@ -1,11 +1,12 @@
 // How accurate is each level, really?
 //
 // For every preset rating this mirrors what the app does on a move: a search at
-// that level's MultiPV and depth with the app's 750 ms budget, then
-// selectEngineMove() — the same function the board calls. Each played move is
-// scored against a depth-12 reference search in the same position. Because a
-// move can fall outside the reference's top lines, an off-list move is searched
-// directly and the child score negated, so a real loss is never counted as free.
+// that level's MultiPV and depth with the level's own search budget
+// (searchMsFor), then selectEngineMove() — the same function the board calls.
+// Each played move is scored against a depth-12 reference search in the same
+// position. Because a move can fall outside the reference's top lines, an
+// off-list move is searched directly and the child score negated, so a real loss
+// is never counted as free.
 //
 // Accuracy is the usual win-percentage loss curve. It is not an Elo estimate and
 // says nothing about how human a move looks.
@@ -18,7 +19,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Chess } from "chess.js";
-import { ratingParams } from "../src/lib/humanizer.ts";
+import { ratingParams, searchMsFor } from "../src/lib/humanizer.ts";
 import { selectEngineMove } from "../src/lib/move-policy.ts";
 
 const SOURCE = fileURLToPath(new URL("../public/engine/", import.meta.url));
@@ -173,7 +174,7 @@ const requested = process.env.ACC_LEVELS?.split(",")
 const LEVELS = requested?.length ? requested : [800, 1000, 1200, 1400, 1600, 2000, 2400, 2800];
 const REPS = Number(process.env.ACC_REPS ?? 60);
 
-console.log(`positions: ${fens.length} · shipped selection path · 750 ms budget · reps ${REPS}`);
+console.log(`positions: ${fens.length} · shipped selection path · level budget · reps ${REPS}`);
 for (const rating of LEVELS) {
   const params = ratingParams(rating);
   const samples = [];
@@ -182,7 +183,7 @@ for (const rating of LEVELS) {
     const candidates = await search(fen, {
       multipv: params.multipv,
       depth: params.depth,
-      movetime: 750,
+      movetime: searchMsFor(rating),
     });
     const reference = await search(fen, { multipv: 8, depth: 12, movetime: 300 });
     if (!candidates.length || !reference.length) continue;

@@ -87,8 +87,9 @@ export function shouldProbeForMate(rating: number, result: EngineResult): boolea
 /**
  * The search used to finish a won position in the fewest moves.
  *
- * A level's own search is deliberately narrow: Beginner asks for ten lines,
- * Master and Grandmaster for five, all inside 750 ms. Proving a shorter mate
+ * A level's own search is deliberately narrow: Beginner asks for twenty lines,
+ * Master and Grandmaster for twelve, all inside the level's search budget
+ * (searchMsFor). Proving a shorter mate
  * needs depth far more than it needs width, so in a decided position the same
  * engine is asked for a single line and given its whole budget in depth. That is
  * what proves the shorter conversion in an endgame where the level's own search

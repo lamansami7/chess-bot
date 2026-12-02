@@ -116,8 +116,8 @@ describe("session setup and focused game", () => {
     expect(container.textContent).toContain("Choose a human-style level");
     await click("Let’s find your next move");
     expect(analyze).toHaveBeenCalledWith(expect.any(String), {
-      movetime: 750,
-      depth: 10,
+      movetime: 1625,
+      depth: 12,
       multipv: 12,
       position: { initialFen: expect.any(String), moves: [] },
     });
