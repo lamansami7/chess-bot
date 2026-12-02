@@ -28,7 +28,7 @@ import {
   shortestMate,
   shouldProbeForMate,
 } from "@/lib/move-policy";
-import { RATING_PRESETS, ratingParams } from "@/lib/humanizer";
+import { RATING_PRESETS, ratingParams, searchMsFor } from "@/lib/humanizer";
 import { humanThinkDelayMs, withinDeadline } from "@/lib/think-time";
 
 const pieceImgs = import.meta.glob("@/assets/pieces/*.png", {
@@ -67,9 +67,8 @@ export const Route = createFileRoute("/")({
 });
 
 type Side = "w" | "b";
-// One low-latency search budget. The pause before the move appears is separate
-// and varies per position — see think-time.ts — so search strength is unchanged.
-const FAST_MOVE_MS = 750;
+// The search budget grows with the level (searchMsFor). The pause before the
+// move appears is separate and varies per position — see think-time.ts.
 // The human-move model runs beside the search; a move waits this long past the
 // search for it and is played on the heuristic when the model is slower.
 const MAIA_GRACE_MS = 150;
@@ -155,7 +154,7 @@ function Index() {
       // per move in positions where nothing was decided at all.
       const search = eng
         .analyze(fen, {
-          movetime: FAST_MOVE_MS,
+          movetime: searchMsFor(rating),
           // Weaker levels get a wider, shallower search: their looseness comes
           // from looking less far ahead and considering human-ish alternatives,
           // not just Stockfish's top five ideas.

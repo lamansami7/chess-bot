@@ -319,7 +319,7 @@ describe("level-dependent search width", () => {
       master.add(pickHumanMove(START, candidates, 2800, "balanced", roll)!.uci);
     }
     expect(beginnerOffBest).toBeGreaterThan(0);
-    // 2800's window is 45 cp, so d2d4 (40 cp worse) is playable and g1f3 (120 cp
+    // 2800's window is 40 cp, so d2d4 (40 cp worse) is playable and g1f3 (120 cp
     // worse) is not: the window, not the ranking, is what a master is held to.
     expect(master.has("g1f3")).toBe(false);
     expect(master.has("b1c3")).toBe(false);
