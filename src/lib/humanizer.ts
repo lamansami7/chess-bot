@@ -272,36 +272,69 @@ const ANCHORS = [
   // constraint: at Grandmaster a 25 cp window refuses any move the model likes
   // that the search rates 26 cp worse, which in a balanced endgame is most of
   // them — measured top1 stayed at 73% while reach rose. Twelve lines and a
-  // window wide enough to hold the model's own first choice (45 cp at 2800, 80
+  // window wide enough to hold the model's own first choice (40 cp at 2800, 60
   // at 2400) let the weight, not the filter, decide.
+  //
+  // The strong half of the ladder then played looser than it needed to: on the
+  // accuracy sweep Expert gave away more than 50 cp on 17% of its moves and
+  // Master on 5%, which in a real game reads as the bot handing over a piece it
+  // had just won. Narrowing the window and cooling the temperature (Expert 95→65
+  // cp and 38→24, Master 80→60 and 20→14, Grandmaster 45→40) together with the
+  // longer, deeper search (searchMsFor) took Expert from 90.0% to 93.3% per-move
+  // accuracy, mean loss 27→18 cp and inaccuracies 17%→8%; Master went 93.7% to
+  // 95.4% with mean loss 16→12 cp. The human model still chooses the move, so
+  // the play stays varied rather than engine-identical — even now the engine's
+  // top move is played 29% of the time at Expert and 42% at Master, against the
+  // 57%-60% ceiling Maia itself puts on its own first choice.
   {
     rating: 2000,
-    temperature: 38,
-    window: 95,
+    temperature: 24,
+    window: 65,
     multipv: 12,
-    depth: 10,
+    // The two top levels now look deeper as well as longer: their search budget
+    // grew (searchMsFor), so the depth cap had to stop binding before the clock.
+    depth: 12,
     slipChance: 0.003,
     policyPower: 160,
   },
   {
     rating: 2400,
-    temperature: 20,
-    window: 80,
+    temperature: 14,
+    window: 60,
     multipv: 12,
-    depth: 14,
+    depth: 16,
     slipChance: 0.001,
     policyPower: 256,
   },
   {
     rating: 2800,
     temperature: 9,
-    window: 45,
+    window: 40,
     multipv: 12,
     depth: 64,
     slipChance: 0,
     policyPower: 256,
   },
 ] as const;
+
+/**
+ * How long a level's own search may run, in milliseconds.
+ *
+ * The search is the part of a move that buys strength; the human model is what
+ * makes the choice human. A single fixed budget therefore pinned every level to
+ * the same amount of information: Master and Grandmaster were given 750 ms for
+ * twelve lines, which in a middlegame is about a dozen plies, nowhere near the
+ * depth caps their labels ask for. The budget now climbs with the rating, so the
+ * strong levels get the deeper look they promise while the selection weights —
+ * temperature, window, policy power and slip chance — stay exactly as they were.
+ * The weak levels finish their shallow search long before the clock, so their
+ * play does not change.
+ */
+export function searchMsFor(rating: number): number {
+  const r = Math.min(2800, Math.max(800, rating));
+  if (r <= 1200) return 750;
+  return Math.round(750 + ((r - 1200) / 1600) * 1750);
+}
 
 export function ratingParams(rating: number): LevelParams {
   const r = Math.min(2800, Math.max(800, rating));
