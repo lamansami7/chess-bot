@@ -4,7 +4,7 @@ Move Coach is a chess practice site. It plays against **HS Engine**, an original
 
 ## What is in the app
 
-- **HS Engine** (`src/lib/hs`): a TypeScript chess engine written from scratch. It uses a 0x88 board, Zobrist hashing, legal move generation, castling, en passant, promotion, repetition and draw detection, a tapered evaluation (material, piece-square tables, pawn structure, king safety, mobility), and an alpha-beta search with iterative deepening, transposition table, principal variation search, null-move pruning, late-move reductions, quiescence search and MultiPV. It runs in a Web Worker so the board stays responsive.
+- **HS Engine** (`src/lib/hs`): a TypeScript chess engine written from scratch. It uses a 0x88 board, Zobrist hashing, legal move generation, castling, en passant, promotion, repetition and draw detection, a tapered evaluation (material, piece-square tables, passed and connected pawns, pawn threats, knight outposts, rook on the seventh rank, bishop pair, king safety, mobility), and an alpha-beta search with iterative deepening, a transposition table shared across moves, principal variation search, null-move pruning, reverse futility pruning, razoring, late-move reductions and pruning, static exchange evaluation (SEE), history and countermove move ordering, quiescence search and MultiPV. It runs in a Web Worker so the board stays responsive.
 - **Human moves** (`src/lib/humanizer.ts`, `src/lib/move-policy.ts`, `src/lib/maia.ts`): the engine's candidate moves are filtered and sampled by the level's settings. Maia-2, a model trained on human games, gives move probabilities that pull the choice towards human moves. Small human tells (development, castling, recaptures, avoiding early queen moves and aimless retreats) break close ties.
 - **One shared decision path** (`src/lib/bot.ts`): the site and the test scripts call the same `chooseBotMove` function. It runs the level's search, the human model, a deeper look at mates and won positions, one verification search for a human move the shallow search missed, and then the level's selection.
 - **Board flow**: choose your side and a level, play your moves by dragging pieces, see the bot reply automatically, view the move list, undo a full turn, or open `/analyze` for a free board with suggestions.
@@ -30,6 +30,8 @@ The first time the human model is used, the browser downloads a roughly 43 MB Ma
 
 ## How the levels were calibrated
 
+These calibration numbers were measured before the search upgrade described under "Engine strength summary" below. Re-run the calibration script to refresh them for the current engine.
+
 Levels were tuned in offline games against two external xboard engines, which are development-only and are not part of the app:
 
 - **TSCP 1.81** — CCRL Blitz rating 1608.
@@ -53,6 +55,8 @@ These matches are small. A score over 6–8 games has a wide error bar (roughly 
 ## Measured scores
 
 ### Human-likeness and quality
+
+These numbers were measured before the search upgrade described under "Engine strength summary" below. Re-run the script to refresh them for the current engine.
 
 `scripts/human-likeness.mjs` runs the exact shared decision path on 12 positions (the starting position plus 11 opening and middlegame positions), two times each, for 24 moves per level. Every chosen move is scored two ways:
 
@@ -87,9 +91,19 @@ The test positions are opening-heavy and the sample is small. These scores show 
 
 ### Engine strength summary
 
-- Raw HS Engine (no human layer) at 0.75 s per move scored 3.5/6 against micro-Max (~1700) and 4.5/5 against TSCP depth 4 (~1420), which puts the raw engine around 1750–1800.
-- With the human layer, the top level searches for 2.6 s per move with no injected error and a 40 cp window, so its strength is close to the raw engine's.
-- The engine is strongest in the 800–1800 range. Higher labels would not be honest with this engine and browser time budget.
+- **Goal:** make HS Engine as strong as possible and beat full-strength Stockfish. It does not beat Stockfish yet.
+- **Two upgrade steps, measured in direct matches** at 100 ms per move with paired openings:
+  - Search and evaluation speed (shared transposition table across moves, SEE, history and countermove ordering, stronger pruning, faster evaluation): the first build scored 22.5/32 (70.3%: 16 wins, 13 draws, 3 losses) against the previous HS Engine.
+  - Added position terms (pawn threats, knight outposts, rook on the seventh rank, connected pawns) and a history penalty for moves that fail low: the second build scored 25/48 (52.1%: 17 wins, 16 draws, 15 losses) against the first build. A small, uncertain gain.
+  - The shipped engine (both steps) scored 31.5/48 (65.6%: 21 wins, 21 draws, 6 losses) against the previous HS Engine.
+- **Against Stockfish 19 with its strength dial set** at 250 ms per move (16 games per level: 8 openings, both colours):
+  - Previous HS Engine: 43.8% vs 2500 (W-D-L 3-8-5), 31.3% vs 2900 (0-10-6), 18.8% vs 3190 (0-6-10).
+  - Shipped HS Engine: 46.9% vs 2500 (1-13-2), 25.0% vs 2900 (0-8-8), 6.3% vs 3190 (0-2-14).
+  - A 16-game set has a standard error of about 12 percentage points. These matches cannot show the gain that the direct matches show, and the Stockfish dial is calibrated for slower games, so treat this table as a rough guide only.
+- **Against full-strength Stockfish 19** (no strength limit) at 250 ms per move: the shipped engine scored 0.5/8 (0 wins, 1 move-cap draw, 7 losses); the previous engine scored 1/8 (0 wins, 2 move-cap draws, 6 losses).
+- **Older anchor numbers (previous engine, before the upgrade):** raw HS Engine at 0.75 s per move scored 3.5/6 against micro-Max (~1700) and 4.5/5 against TSCP depth 4 (~1420), about 1750–1800 in that setup. Those numbers were not re-measured after the upgrade.
+- With the human layer, the top level searches for 2.6 s per move with no injected error and a 40 cp window, so its strength is close to the raw engine's. The engine is strongest in the 800–1800 range. Higher labels would not be honest with this engine and browser time budget.
+- **Next steps toward beating full-strength Stockfish:** a neural-network evaluation trained on our own data (like Stockfish's NNUE) and a much faster search. Hand-tuned evaluation and alpha-beta pruning alone will not close the gap.
 
 ## Commands
 
@@ -111,6 +125,7 @@ MAIA_MODEL=/path/to/maia2_blitz.fp16.onnx HS_RATING=1200 OPP=tscp \\
 
 ## Limits
 
-- The evidence for "plays like its label" comes from a small number of offline games against two weak anchors. Ratings can move by 50–100 Elo between runs and machines.
+- The evidence for "plays like its label" comes from a small number of offline games against two weak anchors. Ratings can move by 50–100 Elo between runs and machines. The calibration and human-likeness tables were measured before the search upgrade; the stronger engine may shift the levels a little until they are re-measured.
+- HS Engine's transposition table uses about 20 MB inside the worker (on top of the roughly 43 MB human model downloaded on first use).
 - The human model is an existing pretrained model, not one trained by this project. Short searches can still miss tactics.
 - These levels cannot guarantee a win or avoid fair-play detection. Use the site for practice and post-game analysis only. Do not use engine help in live games where it is not allowed.
