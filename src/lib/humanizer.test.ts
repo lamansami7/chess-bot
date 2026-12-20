@@ -281,17 +281,19 @@ describe("human model weighting", () => {
 
 describe("level-dependent search width", () => {
   it("asks the engine for a wider, shallower search at lower levels", () => {
-    const widths = [800, 1200, 1600, 2000, 2400, 2800].map(
+    const widths = [800, 1000, 1200, 1400, 1600, 1800].map(
       (rating) => ratingParams(rating).multipv,
     );
-    for (const [index, width] of widths.entries()) {
+    for (const width of widths) {
       expect(Number.isInteger(width)).toBe(true);
-      expect(width).toBeGreaterThanOrEqual(3);
-      if (index > 0) expect(width).toBeLessThanOrEqual(widths[index - 1]!);
+      expect(width).toBeGreaterThanOrEqual(8);
+      expect(width).toBeLessThanOrEqual(20);
     }
+    // The weakest level gets the widest list (20 lines) and the top level the
+    // narrowest (8). The middle levels vary with their calibrated settings.
     expect(widths[0]).toBeGreaterThan(widths[widths.length - 1]!);
     // Weaker levels look less far ahead as well as wider.
-    const depths = [800, 1600, 2000, 2800].map((rating) => ratingParams(rating).depth);
+    const depths = [800, 1200, 1600, 1800].map((rating) => ratingParams(rating).depth);
     for (const [index, depth] of depths.entries()) {
       expect(Number.isInteger(depth)).toBe(true);
       if (index > 0) expect(depth).toBeGreaterThan(depths[index - 1]!);
@@ -299,7 +301,7 @@ describe("level-dependent search width", () => {
     // Beginner looks six plies ahead: shallow enough to miss plans, deep enough
     // to see a recapture after a grab. It is still the shallowest level.
     expect(depths[0]).toBeLessThanOrEqual(6);
-    expect(depths[depths.length - 1]).toBeGreaterThanOrEqual(20);
+    expect(depths[depths.length - 1]).toBeGreaterThanOrEqual(12);
   });
 
   it("lets a beginner reach clearly worse moves while a master stays in its window", () => {
@@ -316,11 +318,11 @@ describe("level-dependent search width", () => {
       const roll = () => (i + 0.5) / 200;
       if (pickHumanMove(START, candidates, 800, "balanced", roll)!.uci !== "e2e4")
         beginnerOffBest++;
-      master.add(pickHumanMove(START, candidates, 2800, "balanced", roll)!.uci);
+      master.add(pickHumanMove(START, candidates, 1800, "balanced", roll)!.uci);
     }
     expect(beginnerOffBest).toBeGreaterThan(0);
-    // 2800's window is 40 cp, so d2d4 (40 cp worse) is playable and g1f3 (120 cp
-    // worse) is not: the window, not the ranking, is what a master is held to.
+    // The 1800 level's window is 40 cp, so d2d4 (40 cp worse) is playable and
+    // g1f3 (120 cp worse) is not: the window is what the top level is held to.
     expect(master.has("g1f3")).toBe(false);
     expect(master.has("b1c3")).toBe(false);
     expect(master.has("a2a3")).toBe(false);
@@ -405,9 +407,9 @@ describe("level-scaled blunders", () => {
     expect(hangs / slips).toBeGreaterThan(0.5);
   });
 
-  it("never slips at Grandmaster level", () => {
+  it("never slips at the top 1800 level", () => {
     for (let i = 0; i < 200; i++) {
-      expect(pickHumanMove(START, candidates, 2800, "balanced", () => 0)!.uci).toBe("e2e4");
+      expect(pickHumanMove(START, candidates, 1800, "balanced", () => 0)!.uci).toBe("e2e4");
     }
   });
 

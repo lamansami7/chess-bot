@@ -16,20 +16,9 @@ import {
   Sparkles,
   Zap,
 } from "lucide-react";
-import {
-  conversionMove,
-  convertSearchOptionsFor,
-  humanMateChoice,
-  mateProbeOptions,
-  winningHumanMove,
-  rescuedCandidate,
-  selectEngineMove,
-  shorterMate,
-  shortestMate,
-  shouldProbeForMate,
-} from "@/lib/move-policy";
-import { RATING_PRESETS, ratingParams, searchMsFor } from "@/lib/humanizer";
-import { humanThinkDelayMs, withinDeadline } from "@/lib/think-time";
+import { chooseBotMove } from "@/lib/bot";
+import { RATING_PRESETS } from "@/lib/humanizer";
+import { humanThinkDelayMs } from "@/lib/think-time";
 
 const pieceImgs = import.meta.glob("@/assets/pieces/*.png", {
   eager: true,
@@ -52,7 +41,7 @@ export const Route = createFileRoute("/")({
       {
         name: "description",
         content:
-          "Get natural, human-like move suggestions from a fast, strong engine. Set up your analysis and explore the strongest moves.",
+          "Play chess against HS Engine, an original in-browser chess engine that plays human-looking moves at honest rating levels.",
       },
       { property: "og:title", content: "Move Coach — Find your next brilliant move" },
       {
@@ -81,7 +70,7 @@ function Index() {
   const [mySide, setMySide] = useState<Side | null>(null);
   const [orientation, setOrientation] = useState<"white" | "black">("white");
   const [game, setGame] = useState(() => new Chess());
-  const [rating, setRating] = useState(2000);
+  const [rating, setRating] = useState(1400);
   const [thinking, setThinking] = useState(false);
   const [engineError, setEngineError] = useState("");
   const [searchError, setSearchError] = useState("");
@@ -144,30 +133,10 @@ function Index() {
       setThinking(true);
       const startedAt = Date.now();
       const played = game.history({ verbose: true });
-      const position = {
-        initialFen: played[0]?.before ?? fen,
-        moves: played.map((move) => move.lan),
-      };
-      // The level's own search decides the move and is the whole cost of most
-      // replies, so it starts first. It used to be preceded by a short mate
-      // probe on every move, which meant seven of the eight levels paid 250 ms
-      // per move in positions where nothing was decided at all.
-      const search = eng
-        .analyze(fen, {
-          movetime: searchMsFor(rating),
-          // Weaker levels get a wider, shallower search: their looseness comes
-          // from looking less far ahead and considering human-ish alternatives,
-          // not just Stockfish's top five ideas.
-          multipv: ratingParams(rating).multipv,
-          depth: ratingParams(rating).depth,
-          position,
-        })
-        .catch(() => null);
-      // The human model runs from the first move; the selector weights it
-      // lightly in the opening, where its raw pick is noisier than the curated
-      // preference, and heavily once the middlegame starts. The prediction runs
-      // alongside the search and the board never waits more than MAIA_GRACE_MS
-      // past the search for it.
+
+      // Start the human-move prediction first; HS Engine searches beside it.
+      // A slow or missing model never blocks the move for long: chooseBotMove
+      // waits at most MAIA_GRACE_MS past the search for it.
       let prediction: Promise<HumanProbability[]> | undefined;
       if (!maiaFailed.current) {
         if (!maiaRef.current) setMaiaStatus("loading");
@@ -175,17 +144,21 @@ function Index() {
           const { MaiaEngine } = await import("@/lib/maia");
           if (cancelled) return;
           maiaRef.current ??= new MaiaEngine();
-          prediction = maiaRef.current.predict(fen, rating).then(
+          const maia = maiaRef.current;
+          prediction = maia.predict(fen, rating).then(
             (moves) => {
-              if (!cancelled) setMaiaStatus("ready");
+              // Report the model status even if this move was already played:
+              // the effect that started the download is cancelled when the
+              // position changes, but the model keeps loading in this worker.
+              if (maiaRef.current === maia) setMaiaStatus("ready");
               return moves;
             },
             (): HumanProbability[] => {
               // A failed prediction is a failed model, not a failed move.
-              if (!cancelled) {
+              if (maiaRef.current === maia) {
                 maiaFailed.current = true;
-                maiaRef.current?.destroy();
                 maiaRef.current = null;
+                maia.destroy();
                 setMaiaStatus("fallback");
               }
               return [];
@@ -198,94 +171,16 @@ function Index() {
           setMaiaStatus("fallback");
         }
       }
-      const result = await search;
+
+      const decision = await chooseBotMove({
+        game,
+        rating,
+        search: (target, options) => eng.analyze(target, options).catch(() => null),
+        prediction,
+        predictionGraceMs: MAIA_GRACE_MS,
+      });
       if (cancelled) return;
-      if (!result) throw new Error("Analysis failed");
-      const predicted = prediction ? await withinDeadline(prediction, MAIA_GRACE_MS) : undefined;
-      if (cancelled) return;
-      const probabilities = predicted?.length ? predicted : undefined;
-      // No level leaves a win on the board. A decided position gets one extra
-      // search built for proving mate in the fewest moves — a single line with
-      // its whole budget in depth, because width is what stopped the level's own
-      // search from seeing the shorter conversion. Anything less than decided
-      // falls back to the shallow levels' short probe, and nothing runs at all in
-      // an ordinary position. In a bare endgame that search gets a longer budget,
-      // because proving an exact king-and-queen mate needs depth the ordinary one
-      // does not always reach.
-      const convert = convertSearchOptionsFor(game.fen(), result, rating);
-      const probe = convert ? null : mateProbeOptions(rating);
-      const mateSearch = convert ?? (probe && shouldProbeForMate(rating, result) ? probe : null);
-      let decidedMove: string | null = null;
-      if (mateSearch) {
-        const found = await eng.analyze(fen, { ...mateSearch, position }).catch(() => null);
-        if (cancelled) return;
-        // The extra search may only ever improve the answer: when the level's own
-        // search already reported a mate, the shorter of the two is played.
-        const mate = shorterMate(
-          shortestMate(game, result),
-          found ? shortestMate(game, found) : null,
-        );
-        if (mate) {
-          // Every move that mates in the same number of moves is equally fast;
-          // which one is played is the model's call, not the engine's ordering.
-          const mateMove =
-            humanMateChoice(
-              game,
-              [...result.candidates, ...(found?.candidates ?? [])],
-              probabilities ?? [],
-              mate.mate!,
-            ) ?? mate.uci;
-          setThinking(false);
-          autoPlay(mateMove);
-          return;
-        }
-        // A decided position follows the deepest line the bot has, and the model
-        // only chooses which winning move inside that line's slack to play, so a
-        // won endgame is still finished but not in engine-shaped moves.
-        if (convert)
-          decidedMove =
-            winningHumanMove(game, result, probabilities ?? [], rating) ??
-            conversionMove(game, found);
-      }
-      // The model's own first choice is sometimes not in the level's list at
-      // all, because its search is narrow and shallow. One short search of that
-      // move alone decides whether it is inside the level's window; only then
-      // does it join the candidates, and the usual selection still has its say.
-      const rescued =
-        decidedMove || probabilities === undefined
-          ? null
-          : await rescuedCandidate(game, result, probabilities, rating, async (uci) => {
-              const child = new Chess(fen);
-              try {
-                child.move({
-                  from: uci.slice(0, 2),
-                  to: uci.slice(2, 4),
-                  promotion: uci[4] || "q",
-                });
-              } catch {
-                return null;
-              }
-              if (child.isCheckmate()) return 20000;
-              const found = await eng
-                .analyze(child.fen(), {
-                  depth: ratingParams(rating).depth,
-                  movetime: 200,
-                  multipv: 1,
-                })
-                .catch(() => null);
-              const line = found?.candidates[0];
-              if (!line || line.mate !== null || line.scoreCp === null) return null;
-              return -line.scoreCp;
-            });
-      if (cancelled) return;
-      const considered = rescued
-        ? { ...result, candidates: [...result.candidates, rescued] }
-        : result;
-      const move =
-        decidedMove ??
-        (probabilities === undefined
-          ? selectEngineMove(game, considered, false, rating, "balanced")
-          : selectEngineMove(game, considered, false, rating, "balanced", probabilities));
+      const move = decision.move;
       if (!move) {
         setThinking(false);
         setSearchError(
@@ -293,11 +188,8 @@ function Index() {
         );
         return;
       }
-      // Sit on the move for as long as a person would, but count the search as
-      // part of that time: the clock starts when the bot starts thinking, so the
-      // pause overlaps the search rather than being added after it. It decides
-      // only when the piece lands, never which piece.
-      // The pause is presentation only; tests drive the board synchronously.
+      // The pause is presentation only: it overlaps the search, so the piece
+      // lands when both are done. Tests drive the board synchronously.
       const pause =
         import.meta.env.MODE === "test" ? 0 : humanThinkDelayMs({ fen, played, move, rating });
       const remaining = pause - (Date.now() - startedAt);
@@ -378,7 +270,7 @@ function Index() {
           {brand}
           <span className="engine-badge">
             <span className="status-dot" />
-            Stockfish 19 · Local analysis
+            HS Engine · Local analysis
           </span>
         </header>
         {engineError && (
@@ -397,8 +289,8 @@ function Index() {
               <em>Think a move ahead.</em>
             </h1>
             <p className="intro-copy">
-              Your board. Instant momentum. A powerful chess engine in your corner. Set up your
-              session, then focus on what matters: the next move.
+              Your board. Instant momentum. HS Engine is an original chess engine built for this
+              site. Pick a level that matches your strength, then focus on the next move.
             </p>
             <div className="decor-board" aria-hidden="true">
               {Array.from({ length: 64 }, (_, i) => (
@@ -412,7 +304,7 @@ function Index() {
             </div>
             <div className="intro-features">
               <span>
-                <Shield size={16} /> Private, in-browser engine
+                <Shield size={16} /> HS Engine runs in your browser
               </span>
               <span>
                 <Zap size={16} /> No account needed
@@ -490,26 +382,28 @@ function Index() {
                     >
                       <span>
                         <strong>{preset.label}</strong>
-                        <small>Approx. {preset.rating}</small>
+                        <small>≈ {preset.rating} strength</small>
                       </span>
                       {rating === preset.rating && <Check size={16} />}
                     </button>
                   ))}
                 </div>
                 <p className="field-note">
-                  Eight approximate playing levels, not certified Elo ratings or a simulation of a
-                  real person. The engine favors common openings, development, central play and king
-                  safety. Stronger levels favor highly rated moves; no level guarantees a win.
+                  Eight playing levels, from 800 to 1800. HS Engine is an original chess engine built
+                  for this site. Each level was tuned against standard chess engines so that its
+                  play is close to the number shown. These are computer-engine strength estimates,
+                  not FIDE ratings, and no level guarantees a win.
                 </p>
               </fieldset>
               <p className="field-note">
                 Moves are played automatically after a short pause that varies by position — a quick
-                recapture, longer when the position is sharp. From the first move, Maia-2 adds a
-                human-game-trained preference, weighted more heavily once the opening is over. The
-                first use downloads a 43 MB model from dxg7.github.io, plus a browser runtime; it
-                runs on your device. If unavailable, the built-in heuristic is used instead. Maia's
-                rating input groups all levels below 1100 together and all levels 2000 and above
-                together; the engine settings still vary by level.
+                recapture, longer when the position is sharp. Maia-2, a model trained on human games,
+                helps choose between HS Engine's candidate moves, so the play looks less like a
+                machine. The first use downloads a 43 MB model from dxg7.github.io, plus a browser
+                runtime; it runs on your device. If the model is unavailable, the built-in opening
+                and move-style rules are used instead. Maia groups all levels below 1100 together;
+                HS Engine's own search still changes at every level. The 1700 and 1800 levels think
+                for about 2.0 and 2.6 seconds per move.
               </p>
               <button
                 className="btn-primary start-button"
@@ -532,7 +426,7 @@ function Index() {
         </main>
         <footer className="studio-footer">
           <span>A little more thought. A much better move.</span>
-          <span>POWERED BY STOCKFISH 19</span>
+          <span>POWERED BY HS ENGINE</span>
         </footer>
       </div>
     );

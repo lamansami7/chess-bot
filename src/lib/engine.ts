@@ -1,13 +1,8 @@
-// Browser-only wrapper around the Stockfish web worker served from /engine.
+// Browser wrapper around HS Engine, the chess engine written for this project.
 //
-// The engine always searches at FULL strength (Skill 20, no strength limit)
-// with one line in maximum mode or MultiPV for human-like choice. Move choice
-// (rating / style / variety) happens in ./humanizer.ts on top of these
-// candidates — that keeps evaluation strong while the *choice* feels human.
-//
-// Search is depth-capped AND time-capped (`go depth D movetime T`): whichever
-// is reached first stops the search. That gives strong play in a bounded,
-// fast time budget instead of wandering until the movetime expires.
+// The engine runs in a Web Worker and is written from scratch for this project.
+// Move choice (rating, style, human model) happens in
+// ./humanizer.ts on top of these candidates.
 
 export type Candidate = {
   /** UCI move, e.g. "e2e4" or "e7e8q". */
@@ -44,71 +39,130 @@ export type AnalyzeOptions = {
   movetime: number;
   /** Number of lines. One gives maximum search strength for the time budget. */
   multipv?: number;
-  /** Full position history lets Stockfish evaluate repetition, not just the final board. */
+  /** Full position history lets the engine detect repetitions. */
   position?: { initialFen: string; moves: string[] };
   /** Depth cap — search stops as soon as this depth completes. */
   depth: number;
   /**
    * Start from an empty transposition table.
-   *
-   * A decisive search inherits the wide, shallow tree the level's own search
-   * just left in the hash, and on a bare endgame that costs it the proof
-   * entirely: measured on one king-and-queen position, the same depth-48 search
-   * reported mate in 9 in 2.2 s from a clean table and got no mate at all in 9 s
-   * from the inherited one.
+   * Kept for callers that request a clean decisive search.
    */
   fresh?: boolean;
 };
 
-const MULTIPV = 5;
+type WorkerRequest =
+  | { id: number; type: "ping" }
+  | { id: number; type: "search"; fen: string; options: AnalyzeOptions };
+
+type WorkerReply =
+  | { id: number; type: "ready" }
+  | { id: number; type: "info"; result: EngineResult }
+  | { id: number; type: "result"; result: EngineResult }
+  | { id: number; type: "error"; message: string };
+
+function emptyResult(_fen: string): EngineResult {
+  return {
+    bestMove: "",
+    scoreText: "—",
+    pv: [],
+    candidates: [],
+    depth: 0,
+    nodes: 0,
+    nps: 0,
+    elapsedMs: 0,
+  };
+}
+
+type PendingSearch = {
+  id: number;
+  resolve: (result: EngineResult) => void;
+  reject: (error: Error) => void;
+  onInfo?: ((result: EngineResult) => void) | undefined;
+  timer: ReturnType<typeof setTimeout>;
+  fen: string;
+};
 
 export class Engine {
-  private worker: Worker;
-  private readyPromise: Promise<void>;
+  private worker: Worker | null = null;
+  private readyPromise: Promise<void> = Promise.resolve();
   private resolveReady: (() => void) | null = null;
-  private readyTimeout!: ReturnType<typeof setTimeout>;
-  private onLine: ((line: string) => void) | null = null;
+  private rejectReady: ((error: Error) => void) | null = null;
+  private nextId = 1;
+  private pending: PendingSearch | null = null;
   private generation = 0;
-  private cancelSearch: (() => void) | null = null;
-  private draining: Promise<void> = Promise.resolve();
-  private resolveDrain: (() => void) | null = null;
-  private searching = false;
+  private closed = false;
+  private lastError = "";
 
   constructor() {
-    this.worker = new Worker("/engine/stockfish-19-lite-single.js");
-    this.readyPromise = new Promise((resolve, reject) => {
+    this.spawn();
+  }
+
+  private spawn(): void {
+    if (this.closed) return;
+    this.lastError = "";
+    const worker = new Worker(new URL("./hs/worker.ts", import.meta.url), { type: "module" });
+    this.worker = worker;
+    this.readyPromise = new Promise<void>((resolve, reject) => {
       this.resolveReady = resolve;
-      this.worker.onerror = () =>
-        reject(new Error("Stockfish could not load. Refresh to try again."));
-      this.readyTimeout = setTimeout(
-        () => reject(new Error("Engine loading timed out. Refresh to try again.")),
-        20000,
-      );
+      this.rejectReady = reject;
     });
-    this.worker.onmessage = (e) => {
-      const line = String(e.data);
-      if (line.startsWith("bestmove")) {
-        this.searching = false;
-        this.resolveDrain?.();
-        this.resolveDrain = null;
-      }
-      if (line.trim() === "readyok") {
-        clearTimeout(this.readyTimeout);
-        this.resolveReady?.();
-      }
-      this.onLine?.(line);
+    // Avoid an unhandled rejection when nobody awaits ready() yet.
+    this.readyPromise.catch(() => undefined);
+    worker.onmessage = (event: MessageEvent<WorkerReply>) => {
+      if (this.worker !== worker) return;
+      this.handleMessage(event.data);
     };
-    this.worker.postMessage("uci");
-    this.worker.postMessage(`setoption name MultiPV value ${MULTIPV}`);
-    this.worker.postMessage("setoption name Skill Level value 20");
-    this.worker.postMessage("setoption name UCI_LimitStrength value false");
-    this.worker.postMessage("setoption name Hash value 128");
-    this.worker.postMessage("setoption name Move Overhead value 30");
-    this.worker.postMessage("ucinewgame");
-    this.worker.postMessage("isready");
+    worker.onerror = () => {
+      if (this.worker !== worker) return;
+      const error = new Error("HS Engine could not load. Refresh to try again.");
+      this.fail(error);
+    };
+    worker.postMessage({ id: 0, type: "ping" } satisfies WorkerRequest);
+  }
+
+  private fail(error: Error): void {
+    this.lastError = error.message;
+    this.rejectReady?.(error);
+    this.resolveReady = null;
+    this.rejectReady = null;
+    if (this.pending) {
+      clearTimeout(this.pending.timer);
+      const pending = this.pending;
+      this.pending = null;
+      pending.reject(error);
+    }
+    this.worker?.terminate();
+    this.worker = null;
+  }
+
+  private handleMessage(message: WorkerReply): void {
+    if (!message) return;
+    if (message.type === "ready") {
+      this.resolveReady?.();
+      this.resolveReady = null;
+      this.rejectReady = null;
+      return;
+    }
+    const pending = this.pending;
+    if (!pending || pending.id !== message.id) return;
+    if (message.type === "info") {
+      pending.onInfo?.(message.result);
+      return;
+    }
+    clearTimeout(pending.timer);
+    this.pending = null;
+    if (message.type === "error") {
+      pending.reject(new Error(message.message || "HS Engine search failed."));
+      return;
+    }
+    pending.resolve(message.result);
   }
 
   ready(): Promise<void> {
+    if (this.closed) return Promise.reject(new Error("Engine is closed."));
+    if (!this.worker) {
+      this.spawn();
+    }
     return this.readyPromise;
   }
 
@@ -117,141 +171,73 @@ export class Engine {
     opts: AnalyzeOptions | number,
     onInfo?: (r: EngineResult) => void,
   ): Promise<EngineResult> {
-    const {
-      movetime,
-      depth,
-      multipv = MULTIPV,
-      position,
-      fresh = false,
-    } = typeof opts === "number" ? { movetime: opts, depth: 64 } : opts;
+    if (this.closed) return Promise.resolve(emptyResult(fen));
+    const options: AnalyzeOptions = typeof opts === "number" ? { movetime: opts, depth: 64 } : opts;
     this.stop();
+    if (!this.worker) this.spawn();
+    const worker = this.worker;
+    if (!worker) return Promise.resolve(emptyResult(fen));
     const gen = ++this.generation;
-    const whiteToMove = fen.split(" ")[1] === "w";
-    const started = Date.now();
-    const byMultipv = new Map<number, Candidate>();
-    let bestDepth = 0;
-    let nodes = 0;
-    let nps = 0;
+    const id = this.nextId++;
 
-    const snapshot = (bestMoveOverride?: string): EngineResult => {
-      const candidates = [...byMultipv.values()].sort((a, b) => a.multipv - b.multipv);
-      const best = candidates[0];
-      const bestMove = bestMoveOverride ?? best?.uci ?? "";
-      const pv = best?.pv ?? [];
-      let scoreText = "—";
-      if (best) {
-        if (best.mate !== null) {
-          const m = best.mate * (whiteToMove ? 1 : -1);
-          scoreText = `M${m}`;
-        } else if (best.scoreCp !== null) {
-          const v = (best.scoreCp * (whiteToMove ? 1 : -1)) / 100;
-          scoreText = (v > 0 ? "+" : "") + v.toFixed(2);
-        }
-      }
-      return {
-        bestMove,
-        scoreText,
-        pv,
-        candidates,
-        depth: bestDepth,
-        nodes,
-        nps,
-        elapsedMs: Date.now() - started,
-      };
-    };
+    return new Promise<EngineResult>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        if (this.pending?.id !== id) return;
+        this.pending = null;
+        // A hung worker is replaced, so the next search starts clean.
+        this.worker?.terminate();
+        this.worker = null;
+        this.spawn();
+        reject(new Error("HS Engine took too long and was restarted."));
+      }, Math.max(1000, options.movetime) + 8000);
 
-    return new Promise((resolve) => {
-      let settled = false;
-      const finish = (bestMoveOverride?: string) => {
-        if (settled || gen !== this.generation) return;
-        settled = true;
-        this.onLine = null;
-        this.cancelSearch = null;
-        clearTimeout(safety);
-        resolve(snapshot(bestMoveOverride));
-      };
-
-      // Safety net: never leave the UI hanging if the worker goes quiet.
-      const safety = setTimeout(() => finish(), movetime + 4000);
-
-      this.cancelSearch = () => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(safety);
-        resolve(snapshot());
-      };
-
-      const handleLine = (line: string) => {
-        if (gen !== this.generation) return;
-        if (line.startsWith("info") && line.includes(" pv ")) {
-          const d = line.match(/depth (\d+)/);
-          const mp = line.match(/multipv (\d+)/);
-          const cp = line.match(/score cp (-?\d+)/);
-          const mate = line.match(/score mate (-?\d+)/);
-          const nd = line.match(/nodes (\d+)/);
-          const ns = line.match(/nps (\d+)/);
-          const pvPart = (line.split(" pv ")[1] ?? "").trim();
-          if (!d || !mp || !pvPart) return;
-          const depthNow = parseInt(d[1] ?? "0", 10);
-          if (depthNow < 1) return;
-          const pv = pvPart.split(/\s+/);
-          const uci = pv[0] ?? "";
-          if (!uci) return;
-          const candidate: Candidate = {
-            uci,
-            pv,
-            scoreCp: cp ? parseInt(cp[1] ?? "0", 10) : null,
-            mate: mate ? parseInt(mate[1] ?? "0", 10) : null,
-            depth: depthNow,
-            multipv: parseInt(mp[1] ?? "1", 10),
-          };
-          byMultipv.set(candidate.multipv, candidate);
-          if (depthNow > bestDepth) bestDepth = depthNow;
-          if (nd) nodes = parseInt(nd[1] ?? "0", 10);
-          if (ns) nps = parseInt(ns[1] ?? "0", 10);
-          onInfo?.(snapshot());
-        } else if (line.startsWith("bestmove")) {
-          clearTimeout(safety);
-          const bm = line.split(" ")[1];
-          finish(bm && bm !== "(none)" ? bm : undefined);
-        }
-      };
-
-      void Promise.all([this.readyPromise, this.draining])
+      this.pending = { id, resolve, reject, onInfo, timer, fen };
+      void this.readyPromise
         .then(() => {
-          if (gen !== this.generation) return;
-          this.onLine = handleLine;
-          this.searching = true;
-          if (fresh) this.worker.postMessage("ucinewgame");
-          this.worker.postMessage(`setoption name MultiPV value ${multipv}`);
-          const positionCommand = position
-            ? `position fen ${position.initialFen}${position.moves.length ? ` moves ${position.moves.join(" ")}` : ""}`
-            : `position fen ${fen}`;
-          this.worker.postMessage(positionCommand);
-          this.worker.postMessage(`go depth ${depth} movetime ${movetime}`);
+          if (gen !== this.generation || this.pending?.id !== id || this.closed) return;
+          if (!this.worker) return;
+          this.worker.postMessage({
+            id,
+            type: "search",
+            fen,
+            options,
+          } satisfies WorkerRequest);
         })
-        .catch(() => finish());
+        .catch((error: unknown) => {
+          if (this.pending?.id !== id) return;
+          clearTimeout(timer);
+          this.pending = null;
+          reject(error instanceof Error ? error : new Error("HS Engine unavailable."));
+        });
     });
   }
 
-  stop() {
-    this.cancelSearch?.();
-    this.cancelSearch = null;
+  stop(): void {
+    if (!this.pending) return;
     this.generation++;
-    this.onLine = null;
-    if (this.searching && !this.resolveDrain) {
-      this.draining = new Promise((resolve) => {
-        this.resolveDrain = resolve;
-      });
-      this.worker.postMessage("stop");
-    }
+    clearTimeout(this.pending.timer);
+    const pending = this.pending;
+    this.pending = null;
+    // Terminate the busy worker: a synchronous search cannot read a stop
+    // message, and replacing the worker is immediate for HS Engine.
+    this.worker?.terminate();
+    this.worker = null;
+    pending.resolve(emptyResult(pending.fen));
   }
 
-  destroy() {
-    clearTimeout(this.readyTimeout);
-    this.stop();
-    this.resolveDrain?.();
+  destroy(): void {
+    if (this.closed) return;
+    this.closed = true;
     this.generation++;
-    this.worker.terminate();
+    if (this.pending) {
+      clearTimeout(this.pending.timer);
+      const pending = this.pending;
+      this.pending = null;
+      pending.resolve(emptyResult(pending.fen));
+    }
+    this.worker?.terminate();
+    this.worker = null;
+    this.resolveReady = null;
+    this.rejectReady = null;
   }
 }

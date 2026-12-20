@@ -459,7 +459,7 @@ export async function rescuedCandidate(
   };
 }
 
-/** Use Stockfish's final decision, not a provisional info line from an earlier iteration. */
+/** Use the engine's final decision, not a provisional info line from an earlier iteration. */
 export function selectEngineMove(
   game: Chess,
   result: EngineResult,

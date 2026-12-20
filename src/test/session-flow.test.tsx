@@ -116,9 +116,9 @@ describe("session setup and focused game", () => {
     expect(container.textContent).toContain("Choose a human-style level");
     await click("Let’s find your next move");
     expect(analyze).toHaveBeenCalledWith(expect.any(String), {
-      movetime: 1625,
-      depth: 12,
-      multipv: 12,
+      movetime: 969,
+      depth: 7,
+      multipv: 14,
       position: { initialFen: expect.any(String), moves: [] },
     });
 
@@ -201,21 +201,21 @@ describe("session setup and focused game", () => {
     const levels = container.querySelector('[aria-label="Human-style levels"]')!;
     expect(levels.querySelectorAll("button")).toHaveLength(8);
     expect(levels.querySelectorAll('[aria-pressed="true"]')).toHaveLength(1);
-    expect(button("Expert").getAttribute("aria-pressed")).toBe("true");
-    await click("Grandmaster");
-    expect(button("Grandmaster").getAttribute("aria-pressed")).toBe("true");
-    expect(button("Expert").getAttribute("aria-pressed")).toBe("false");
+    expect(button("Skilled").getAttribute("aria-pressed")).toBe("true");
+    await click("Ace");
+    expect(button("Ace").getAttribute("aria-pressed")).toBe("true");
+    expect(button("Skilled").getAttribute("aria-pressed")).toBe("false");
     expect(container.textContent).not.toContain("Maximum strength");
-    expect(container.textContent).toContain("not certified Elo");
+    expect(container.textContent).toContain("not FIDE ratings");
     expect(container.textContent).toContain("Do not use engine assistance during live games");
     await click("Let’s find your next move");
     expect(analyze).toHaveBeenCalledWith(
       expect.any(String),
-      expect.objectContaining({ multipv: 12 }),
+      expect.objectContaining({ multipv: 8, depth: 12, movetime: 2600 }),
     );
     expect(selectMove).toHaveBeenCalled();
     // The human model runs from the first move, so a prediction may ride along.
-    expect(selectMove.mock.lastCall?.slice(2, 5)).toEqual([false, 2800, "balanced"]);
+    expect(selectMove.mock.lastCall?.slice(2, 5)).toEqual([false, 1800, "balanced"]);
   });
   it("uses human model predictions from the first move and keeps the position history", async () => {
     // A slip is a genuine 0.8%-per-move chance at this level, so the whole game
@@ -245,7 +245,7 @@ describe("session setup and focused game", () => {
       expect.anything(),
       expect.anything(),
       false,
-      2000,
+      1400,
       "balanced",
       [{ uci: "b1c3", p: 1 }],
     );

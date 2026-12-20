@@ -28,4 +28,4 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
-- Stockfish runs client-side as a web worker from public/engine (copied from the stockfish npm package); load src/lib/engine.ts only via dynamic import since Worker is browser-only.
+- HS Engine (the original chess engine in src/lib/hs) runs client-side as a web worker; load src/lib/engine.ts only via dynamic import since Worker is browser-only.

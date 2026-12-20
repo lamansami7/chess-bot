@@ -1,7 +1,15 @@
-// Heuristic human-style selection from Stockfish candidates. These weights are
-// not trained on human games and do not predict a player's actual moves.
-// Search scores, a level-dependent loss window and a level-scaled candidate list
-// remain the primary guardrails.
+// Human-style move selection over HS Engine candidates.
+//
+// HS Engine supplies the candidate moves and their evaluations. This module
+// turns that list into a human-looking choice for a target rating:
+//   - a loss window and softmax temperature let the level pick imperfect moves
+//   - Maia-2 move probabilities pull the choice towards moves people play
+//   - optional deliberate slips add the loose errors weaker players make
+//   - history and opening tells break near-ties in a human direction
+//
+// The weights below were calibrated against external xboard anchors
+// (TSCP 1.81 and micro-Max 4.8, dev-only) so each shipped label plays near its
+// stated rating. Maia is a human-move policy model, not an engine.
 
 import { Chess } from "chess.js";
 import type { Candidate } from "./engine";
@@ -21,87 +29,9 @@ export type HumanPick = {
   lossCp: number;
 };
 
-// How hard the human model pulls the choice towards the moves people actually
-// play. At 1 the model nudges the engine's ranking; a higher power makes Maia's
-// ordering dominate inside the level's loss window, which is what makes the
-// *choice* human rather than merely weak. Tuned against
-// scripts/human-likeness.mjs, which scores every level's moves with Maia.
-//
-// The first twenty plies used to run at 1.5 so the curated opening preference
-// could lead there, Maia-2's raw opening picks being noisier than its
-// middlegame ones. Measured over 25 positions and 500 moves per level, that left
-// the chosen move at 77% to 93% of the probability Maia gives its own first
-// choice in the same position. At ten the same run reads 87% to 98%: the model
-// now leads from the first move and the curated preference only breaks ties
-// inside its ordering.
-//
-// Ten to twenty-four is where it stops being a nudge. At ten the non-model
-// terms could still overturn the model inside its own window: a 1.5x style
-// bonus or a 1.8x recapture bonus beats a probability ratio of 1.04, which is
-// exactly the sort of near-tie the model exists to settle. At twenty-four the
-// model's ordering survives those multipliers unless the two moves are within
-// about 2% of each other, so the human tells now decide only what the model
-// rates as a tie. Measured over the same 25 positions and 500 moves per level,
-// `top1` rose 4 to 9 points at six of the eight levels and the chosen move moved
-// from 95.0% of Maia's ceiling to 96.1% on average; per-move accuracy fell by a
-// point at five levels and rose at one, which is what letting a human policy
-// lead costs.
-//
-// A higher power alone cannot close the rest: the selector can only choose a
-// move the level's search returned, and at low depth the model's first choice is
-// sometimes not in that list at all. scripts/human-likeness.mjs reports that
-// share as `reach`, and the board now rescues the missing move with one short
-// verification search (see move-policy.ts) rather than by weighting harder.
-//
-// Twenty-four was measured on isolated positions, where the model's first choice
-// is nearly always in the list (reach 96%-100%). In whole games
-// (scripts/played-games.mjs, five games per level) it is not: the same run had
-// reach at 92%-97% for the four lowest levels but only 64%-77% of their moves
-// came out as the model's first choice, so up to 31 points were lost with the
-// right move sitting in the list. The loss is the other terms in the weight: a
-// style bonus of 1.5x or a loss term of exp(-100/145) = 0.5 still beats a
-// probability ratio of 0.9 raised to 24, which is 0.08. At sixty-four the same
-// ratio weighs 0.0012 and only true ties (within about 1%) are settled by the
-// style and history terms, which is what those terms are for.
-//
-// Sixty-four still left a measurable tail: in the same five games per level, 81
-// of Master's 125 moves that were not the model's first choice had that move in
-// the candidate list, i.e. the weights still overturned it. The cause is that the
-// human weight is the only term that can fall below one for the *chosen* move: a
-// history penalty of 0.25 on the model's pick against a style bonus of 1.5 on its
-// rival flips a 5% probability gap at sixty-four. At two hundred and fifty-six a
-// 5% gap costs a rival sixty times its own weight, so only genuine near-ties (a
-// gap under about half a percent) are still decided by the tells.
-//
-// Two hundred and fifty-six maximised agreement with the model's first choice,
-// and that turned out to be the wrong target. Maia's top move carries only about
-// 57%-60% of its probability mass at these ratings, so a policy that always
-// takes it is *more* repeatable than the people the model was trained on: over
-// five games per level the board played Maia's first choice 84% of the time
-// where its own ceiling is 57%. That is also what kept the accuracy ladder above
-// a real player's — half of every level's moves lost nothing at all, and the rest
-// were either that same best move or an outright slip, with almost nothing in
-// between. People make small mistakes constantly; a bot that is either perfect
-// or blundering is the shape players notice.
-//
-// So the power is now a level setting (`policyPower` in ANCHORS): near the
-// model's own distribution at the bottom of the ladder, where a beginner really
-// does flip between two or three ideas, and steep enough at Master and
-// Grandmaster that a strong player still plays the best-looking move almost
-// every time. Sampling from the model rather than its argmax is what puts graded
-// inaccuracies back into the move list.
-
-// How hard the same model pulls the *deliberate error* towards the mistakes
-// this rating actually makes.
-//
-// A slip is drawn from the legal moves the level's own search never ranked, and
-// those moves used to be weighted by Maia's probability linearly. That made the
-// slip human in frequency but not in shape: at Improver, where one move in nine
-// is an intentional error, the slot was often filled by a move Maia rates at a
-// fraction of a percent, which is not what an 1000 player does. The exponent
-// stays near or below the selection power: a slip must still be a mistake, so
-// among unranked moves the model only decides *which* mistake, not whether to
-// make one.
+// How hard the human model pulls the *deliberate error* towards the mistakes
+// this rating actually makes. A slip is drawn from legal moves the level's own
+// search never ranked; the exponent shapes which of those mistakes is chosen.
 const SLIP_POLICY_POWER = 3;
 export const STYLE_INFO: Record<HumanStyle, { label: string; blurb: string }> = {
   balanced: { label: "Balanced", blurb: "Natural, all-round play" },
@@ -115,10 +45,10 @@ export const RATING_PRESETS = [
   { rating: 1000, label: "Improver" },
   { rating: 1200, label: "Club" },
   { rating: 1400, label: "Skilled" },
+  { rating: 1500, label: "Sharp" },
   { rating: 1600, label: "Advanced" },
-  { rating: 2000, label: "Expert" },
-  { rating: 2400, label: "Master" },
-  { rating: 2800, label: "Grandmaster" },
+  { rating: 1700, label: "Expert" },
+  { rating: 1800, label: "Ace" },
 ] as const;
 
 const PIECE_VALUE: Record<string, number> = {
@@ -173,69 +103,28 @@ export type MoveRecord = {
   captured?: string | undefined;
 };
 
-// Anchors for interpolation: rating → search width, depth and choice spread.
+// Level anchors. Each row sets the search width and depth, the loss window,
+// the sampling temperature, the deliberate-error chance and how strongly the
+// Maia-2 human policy leads the choice. The ladder was tuned against TSCP 1.81
+// and micro-Max 4.8 in offline matches (see scripts/calibrate-engine.mjs).
 //
-// A weak human is not a strong engine picking a worse move from its top five:
-// they never consider several of those moves at all, and they do not calculate
-// far enough to see the reply. Requesting a wider, shallower search at the low
-// end — with a softer loss window and sampling temperature — is what makes weak
-// levels produce the loose but plausible moves people actually play. Tuned by
-// hand, not measured against human games.
-//
-// The line counts below are wide on purpose. A shallow search's ten lines are a
-// shortlist, not the human range: measured on the human-likeness positions, the
-// move Maia-2 rates most likely for the rating was missing from a ten-line list
-// 8%-12% of the time, and a move that is never returned can never be played. At
-// 20/16/16/12 lines for the four lowest levels that share falls to roughly zero
-// (`reach` 100% at Beginner through Skilled in the shipped run), and the extra
-// lines cost no accuracy once the model leads and the loss window still filters
-// them.
-//
-// A weak player is also not merely "the same engine with more noise": every
-// dozen moves or so they make a genuine error. `slipChance` models that, and it
-// is concentrated at the bottom of the ladder — Grandmaster never slips.
-//
-// A beginner's defining trait is the outright error, and its shape is a piece
-// left hanging, so a slip is weighted towards the move that leaves itself
-// undefended rather than an aimless shuffle. Beginner used to slip on roughly
-// one move in four at depth four with a 400-centipawn window. That lost games it
-// should not have: in a reported game it opened 1.a3, 2.Ra2, 4.b4 and then paid
-// for the loose style with 8.Nxc7+ and 21.Rxd6+, checks that each dropped a
-// piece, and was mated. The level is meant to be the easiest, not a gift: it now
-// looks two plies deeper, keeps the same ten lines, cuts its error rate from 0.24
-// to 0.07 and narrows the window to 280, which leaves the loose feel and the
-// occasional gift while stopping the string of free pieces. On the human-likeness
-// harness that moved Beginner from 86% to 94% per-move accuracy with moves losing
-// over a pawn down from 14% to 4%; in five self-play games accuracy went from 85%
-// to 90% and its slip rate from 19% to 7%. Improver already sat just above it, so the
-// bottom two levels are close in strength; every other anchor is untouched.
-// Accuracy, not just strength, is what the error model sets. Measured with the
-// Lichess-style formula on real Chess.com games, people average about 83% under
-// 800, 86% at 800-1200, 88% at 1200-1800 and 90%+ above — a ladder that climbs
-// about one point per hundred rating points. The bot's ladder was inverted: with
-// the error branch at 4%-7% at the bottom it scored 91.4% at Beginner, higher
-// than its Grandmaster, because playing Maia's most likely move over and over is
-// cleaner than a real 800 player's game. Widening the window alone cannot fix
-// that — the move Maia ranks first at 800 is still a sound move — so the bottom
-// of the ladder now makes the errors a person of that rating actually makes,
-// more often, while the window widening below lets the model's own move through
-// instead of being replaced by an engine move.
-//
-// `policyPower` follows the same idea: it is the exponent on the model's
-// probability, so it sets how far the choice spreads beyond its first pick. The
-// ladder runs from sampling the model almost literally at Beginner to taking its
-// first choice at Master and Grandmaster. `slipChance` is rebalanced against it —
-// a looser policy already produces the small and middle-sized errors a person of
-// that rating makes, so the outright-error branch no longer has to carry the
-// whole difference between the levels.
+// Weak levels look fewer plies ahead and consider a wider, flatter set of
+// replies. Strong levels search deeper and longer, narrow the window and raise
+// policyPower, which makes the choice follow Maia's ordering more closely.
+// slipChance is concentrated at the bottom: a slip is a legal move the search
+// did not rank, so it is a genuine error rather than merely a second-best line.
 const ANCHORS = [
+  // Each level is tuned so its play sits near its label against the calibration
+  // anchors. Depth is an HS Engine depth cap in plies; the clock (searchMsFor)
+  // stops the search sooner when needed. Slips are deliberate errors drawn from
+  // moves outside the search's own candidate list.
   {
     rating: 800,
     temperature: 145,
-    window: 280,
+    window: 270,
     multipv: 20,
     depth: 6,
-    slipChance: 0.16,
+    slipChance: 0.13,
     policyPower: 1.5,
   },
   {
@@ -249,95 +138,90 @@ const ANCHORS = [
   },
   {
     rating: 1200,
-    temperature: 80,
-    window: 190,
-    multipv: 16,
-    depth: 5,
-    slipChance: 0.02,
-    policyPower: 8,
+    temperature: 68,
+    window: 145,
+    multipv: 12,
+    depth: 7,
+    slipChance: 0.01,
+    policyPower: 14,
+  },
+  {
+    rating: 1400,
+    temperature: 72,
+    window: 175,
+    multipv: 14,
+    depth: 7,
+    slipChance: 0.018,
+    policyPower: 15,
+  },
+  {
+    rating: 1500,
+    temperature: 60,
+    window: 150,
+    multipv: 14,
+    depth: 7,
+    slipChance: 0.01,
+    policyPower: 24,
   },
   {
     rating: 1600,
-    temperature: 55,
-    window: 130,
+    temperature: 48,
+    window: 100,
     multipv: 16,
-    depth: 7,
-    slipChance: 0.006,
-    policyPower: 40,
-  },
-  // The top of the ladder used to ask for five lines. In games the model's
-  // first choice was then missing from the list 18%-24% of the time at Master
-  // and Grandmaster, and there it *was* the shortfall (reach 76%, top1 77%).
-  // Nine lines lifted reach to 89%-91% but left the window as the binding
-  // constraint: at Grandmaster a 25 cp window refuses any move the model likes
-  // that the search rates 26 cp worse, which in a balanced endgame is most of
-  // them — measured top1 stayed at 73% while reach rose. Twelve lines and a
-  // window wide enough to hold the model's own first choice (40 cp at 2800, 60
-  // at 2400) let the weight, not the filter, decide.
-  //
-  // The strong half of the ladder then played looser than it needed to: on the
-  // accuracy sweep Expert gave away more than 50 cp on 17% of its moves and
-  // Master on 5%, which in a real game reads as the bot handing over a piece it
-  // had just won. Narrowing the window and cooling the temperature (Expert 95→65
-  // cp and 38→24, Master 80→60 and 20→14, Grandmaster 45→40) together with the
-  // longer, deeper search (searchMsFor) took Expert from 90.0% to 93.3% per-move
-  // accuracy, mean loss 27→18 cp and inaccuracies 17%→8%; Master went 93.7% to
-  // 95.4% with mean loss 16→12 cp. The human model still chooses the move, so
-  // the play stays varied rather than engine-identical — even now the engine's
-  // top move is played 29% of the time at Expert and 42% at Master, against the
-  // 57%-60% ceiling Maia itself puts on its own first choice.
-  {
-    rating: 2000,
-    temperature: 24,
-    window: 65,
-    multipv: 12,
-    // The two top levels now look deeper as well as longer: their search budget
-    // grew (searchMsFor), so the depth cap had to stop binding before the clock.
-    depth: 12,
+    depth: 8,
     slipChance: 0.003,
-    policyPower: 160,
+    policyPower: 60,
   },
   {
-    rating: 2400,
-    temperature: 14,
-    window: 60,
+    rating: 1700,
+    temperature: 30,
+    window: 70,
     multipv: 12,
-    depth: 16,
+    depth: 10,
     slipChance: 0.001,
-    policyPower: 256,
+    policyPower: 100,
   },
   {
-    rating: 2800,
-    temperature: 9,
+    rating: 1800,
+    temperature: 16,
     window: 40,
-    multipv: 12,
-    depth: 64,
+    multipv: 8,
+    depth: 12,
     slipChance: 0,
-    policyPower: 256,
+    policyPower: 200,
   },
 ] as const;
 
 /**
  * How long a level's own search may run, in milliseconds.
- *
- * The search is the part of a move that buys strength; the human model is what
- * makes the choice human. A single fixed budget therefore pinned every level to
- * the same amount of information: Master and Grandmaster were given 750 ms for
- * twelve lines, which in a middlegame is about a dozen plies, nowhere near the
- * depth caps their labels ask for. The budget now climbs with the rating, so the
- * strong levels get the deeper look they promise while the selection weights —
- * temperature, window, policy power and slip chance — stay exactly as they were.
- * The weak levels finish their shallow search long before the clock, so their
- * play does not change.
+ * Weak levels finish their shallow search well before the clock. The top
+ * levels get more time because that is what makes their stated rating real.
  */
+const SEARCH_MS = [
+  [800, 750],
+  [1200, 750],
+  [1400, 969],
+  [1500, 1078],
+  [1600, 1400],
+  [1700, 2000],
+  [1800, 2600],
+] as const;
+
 export function searchMsFor(rating: number): number {
-  const r = Math.min(2800, Math.max(800, rating));
-  if (r <= 1200) return 750;
-  return Math.round(750 + ((r - 1200) / 1600) * 1750);
+  const r = Math.min(1800, Math.max(800, rating));
+  for (let i = 0; i < SEARCH_MS.length - 1; i++) {
+    const [loR, loMs] = SEARCH_MS[i]!;
+    const [hiR, hiMs] = SEARCH_MS[i + 1]!;
+    if (r >= loR && r <= hiR) {
+      const f = (r - loR) / (hiR - loR);
+      return Math.round(loMs + (hiMs - loMs) * f);
+    }
+  }
+  return 2600;
 }
 
 export function ratingParams(rating: number): LevelParams {
-  const r = Math.min(2800, Math.max(800, rating));
+  const r = Math.min(1800, Math.max(800, rating));
   for (let i = 0; i < ANCHORS.length - 1; i++) {
     const lo = ANCHORS[i]!;
     const hi = ANCHORS[i + 1]!;
@@ -615,6 +499,9 @@ export function pickHumanMove(
   // A decided position is never the place for an injected error: the caller that
   // has already proved the win turns the slip branch off.
   allowSlip = true,
+  // Calibration scripts may test a candidate parameter set without editing the
+  // shipped ladder. Normal callers leave this undefined.
+  overrides?: Partial<LevelParams>,
 ): HumanPick | null {
   if (!candidates.length) return null;
   const sorted = [...candidates].sort((a, b) => a.multipv - b.multipv);
@@ -623,7 +510,7 @@ export function pickHumanMove(
   const mate = sorted
     .filter((c) => c.mate !== null && c.mate > 0)
     .sort((a, b) => a.mate! - b.mate!)[0];
-  if (mate || rating > 2800) {
+  if (mate || rating > 1800) {
     const chosen = mate ?? sorted[0]!;
     return {
       uci: chosen.uci,
@@ -636,11 +523,12 @@ export function pickHumanMove(
     };
   }
   const bestScore = scoreOf(sorted[0]!);
-  const { temperature, window, policyPower } = ratingParams(rating);
+  const params = { ...ratingParams(rating), ...overrides };
+  const { temperature, window, policyPower } = params;
   const sideToMove = fen.split(" ")[1] === "b" ? "b" : "w";
   // Weaker players stick more closely to the few openings they know, so the
-  // hand-curated opening preference counts for more below Expert level.
-  const openingExponent = rating < 2000 ? 1.6 : 1;
+  // hand-curated opening preference counts for more below 1600.
+  const openingExponent = rating < 1600 ? 1.6 : 1;
 
   const probabilities = new Map(
     (humanProbabilities ?? [])
@@ -701,7 +589,7 @@ export function pickHumanMove(
   }
   const legalCount = legalMoves.length || 30;
   const complexity = Math.min(1.5, Math.max(0.6, legalCount / 30));
-  const slipChance = ratingParams(rating).slipChance * complexity;
+  const slipChance = params.slipChance * complexity;
   if (allowSlip && slipChance > 0 && rng() < slipChance) {
     const ranked = new Set(sorted.map((c) => c.uci));
     const loose = legalMoves
@@ -787,7 +675,7 @@ export function humanThinkTimeMs(
   } catch {
     // fall through with default complexity
   }
-  const ratingFactor = (Math.min(2800, Math.max(800, rating)) - 800) / 2000;
+  const ratingFactor = (Math.min(1800, Math.max(800, rating)) - 800) / 1000;
   const base = 450 + complexity * 12 + ratingFactor * complexity * 6;
   const jitter = 0.8 + rng() * 0.5;
   return Math.round(Math.min(2200, Math.max(400, base * jitter)));

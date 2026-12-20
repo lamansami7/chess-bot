@@ -30,3 +30,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Local benchmark downloads (not part of the app)
+.models
+.anchors

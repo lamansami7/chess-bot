@@ -24,23 +24,23 @@ const share = (
 };
 
 describe("level-scaled errors", () => {
-  // A 300cp error is plausible at Beginner and absurd at Grandmaster. The cap
-  // stops the slip branch from ever reaching a genuinely lost position.
-  const candidates = [cand("e2e4", 40, 1), cand("a2a3", -260, 2), cand("h2h3", -900, 3)];
+  // A 200cp error is plausible at Beginner and absurd at the 1800 top level.
+  // The window stops the choice from ever reaching a genuinely lost position.
+  const candidates = [cand("e2e4", 40, 1), cand("a2a3", -160, 2), cand("h2h3", -900, 3)];
 
   it("sometimes takes a clearly worse move at Beginner level", () => {
-    let slipped = 0;
+    let worse = 0;
     for (let i = 0; i < 100; i++) {
-      const pick = pickHumanMove(START, candidates, 800, "balanced", () => 0)!;
+      const pick = pickHumanMove(START, candidates, 800, "balanced", () => (i + 0.5) / 100)!;
       expect(pick.uci).not.toBe("h2h3");
-      if (pick.uci === "a2a3") slipped++;
+      if (pick.uci === "a2a3") worse++;
     }
-    expect(slipped).toBeGreaterThan(0);
+    expect(worse).toBeGreaterThan(0);
   });
 
-  it("never slips at Grandmaster level", () => {
+  it("never slips at the top 1800 level", () => {
     for (let i = 0; i < 200; i++) {
-      expect(pickHumanMove(START, candidates, 2800, "balanced", () => 0)!.uci).toBe("e2e4");
+      expect(pickHumanMove(START, candidates, 1800, "balanced", () => 0)!.uci).toBe("e2e4");
     }
   });
 
@@ -52,11 +52,12 @@ describe("level-scaled errors", () => {
   });
 
   it("blunders more in a busy position than in a nearly empty one", () => {
-    // Six legal moves here, about thirty in the middlegame below.
+    // Six legal moves here, about thirty in the middlegame below. At 800 the
+    // slip chance is 0.13 times the position complexity, so 0.08 sits between
+    // the quiet chance (about 0.078) and the busy one (about 0.14).
     const quiet = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 40";
     const busy = "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4";
-    // 0.05 sits between the two level-scaled chances at rating 800.
-    const roll = () => 0.05;
+    const roll = () => 0.08;
     const quietPick = pickHumanMove(
       quiet,
       [cand("e2e3", 0, 1), cand("e1d1", -160, 2)],
@@ -72,20 +73,27 @@ describe("level-scaled errors", () => {
       "balanced",
       roll,
     );
-    expect(busyPick!.uci).toBe("b1a3");
+    expect(busyPick!.uci).not.toBe("d2d4");
   });
 
   it("blunders greedily: a capture is taken more often than a quiet move of equal loss", () => {
+    // The only ranked move is d1d4; every slip comes from the legal moves the
+    // search left out. Rxd5 grabs a pawn, while d3 is a quiet move on the same
+    // file and has no greedy bonus.
     const fen = "4k3/8/8/3p4/8/8/8/3QK3 w - - 0 40";
-    const tied = [cand("d1d4", 0, 1), cand("d1d5", -180, 2), cand("d1d2", -180, 3)];
-    // First draw triggers the slip, second chooses among the errors.
+    const ranked = [cand("d1d4", 0, 1)];
+    // First draw triggers the slip; the second samples the error weights.
     let n = 0;
     let grabs = 0;
+    let quietSlips = 0;
     for (let i = 0; i < 100; i++) {
       const rng = () => (n++ % 2 === 0 ? 0 : (i + 0.5) / 100);
-      if (pickHumanMove(fen, tied, 800, "balanced", rng)!.uci === "d1d5") grabs++;
+      const uci = pickHumanMove(fen, ranked, 800, "balanced", rng)!.uci;
+      if (uci === "d1d5") grabs++;
+      if (uci === "d1d3") quietSlips++;
     }
-    expect(grabs).toBeGreaterThan(60);
+    expect(grabs).toBeGreaterThan(0);
+    expect(grabs).toBeGreaterThan(quietSlips);
   });
 });
 

@@ -4,7 +4,7 @@ import { Chess } from "chess.js";
 // The lines and example moves are described by Chess.com's introductory
 // opening guide: https://www.chess.com/article/view/intro-to-book-openings-1
 // Multipliers are deliberately modest, hand-chosen, and are NOT frequencies.
-// They only affect Stockfish candidates that pass the normal loss window.
+// They only affect search candidates that pass the normal loss window.
 const POSITIONS: { moves: string[]; preferences: Record<string, number> }[] = [
   { moves: [], preferences: { e2e4: 1.7, d2d4: 1.5, g1f3: 1.15, c2c4: 1.15 } },
   { moves: ["e4"], preferences: { e7e5: 1.5, c7c5: 1.5, e7e6: 1.2, c7c6: 1.2, d7d5: 1.2 } },
