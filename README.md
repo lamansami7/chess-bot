@@ -2,6 +2,8 @@
 
 Move Coach is a chess practice site. It plays against **HS Engine**, an original chess engine built for this project, and makes the bot's moves look like moves people play. No other chess engine is used in the app.
 
+The two parts stay separate. `src/lib/hs/` is a pure engine that plays for maximum strength, like a chess engine. Human-like play (the Maia-2 model, move sampling, level windows and slips) lives on top of it in the app files below. Keep human-like behaviour out of the engine files.
+
 ## What is in the app
 
 - **HS Engine** (`src/lib/hs`): a TypeScript chess engine written from scratch. It uses a 0x88 board, Zobrist hashing, legal move generation, castling, en passant, promotion, repetition and draw detection, a tapered evaluation (material, piece-square tables, passed and connected pawns, pawn threats, knight outposts, rook on the seventh rank, bishop pair, king safety, mobility), and an alpha-beta search with iterative deepening, a transposition table shared across moves, principal variation search, null-move pruning, reverse futility pruning, razoring, late-move reductions and pruning, static exchange evaluation (SEE), history and countermove move ordering, quiescence search and MultiPV. It runs in a Web Worker so the board stays responsive.

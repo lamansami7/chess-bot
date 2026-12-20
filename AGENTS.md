@@ -29,3 +29,4 @@ use the editor.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
 - HS Engine (the original chess engine in src/lib/hs) runs client-side as a web worker; load src/lib/engine.ts only via dynamic import since Worker is browser-only.
+- Purpose split: chess-bot plays human-like moves. Keep the Maia-2 model, humanizer and level move policy in the app files (`src/lib/humanizer.ts`, `src/lib/move-policy.ts`, `src/lib/maia.ts`, `src/lib/bot.ts`). Keep `src/lib/hs/` a pure maximum-strength engine. When you improve the separate `hs-engine` repo, do not add human-like play there.
